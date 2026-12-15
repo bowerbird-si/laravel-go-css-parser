@@ -1,0 +1,2 @@
+go test fuzz v1
+string("@import url(\"https://example.com/a.css\") print;\n@layer base, theme;\n@keyframes spin { 0% { opacity: 0; } 100% { opacity: 1; } }")

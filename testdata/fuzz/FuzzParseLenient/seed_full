@@ -1,0 +1,2 @@
+go test fuzz v1
+string("@charset \"utf-8\";\n@media screen { .a > .b:hover { width: calc((100% - 10px) / 2); color: rgba(10, 20, 30, .5); } }")

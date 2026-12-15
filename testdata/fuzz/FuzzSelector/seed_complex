@@ -1,0 +1,2 @@
+go test fuzz v1
+string("#hero .card > a[data-id=\"x\\\"y\"]:not(.hidden)::before")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("div { grid-template-columns: [start] 1fr [end]; width: calc(100%-20px); }")

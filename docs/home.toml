@@ -1,0 +1,70 @@
+tagline = "CSS parser, mutable document AST, specificity calculator, and OutputFormat renderer for Go and Laravel for Go."
+lead = "Go port of sabberworm/php-css-parser v9.5.0 with a zero-dependency core package, bounded untrusted-stylesheet limits, full lenient and strict parsing, and a Laravel for Go adapter. Verified against 112 PHP-generated parity fixtures."
+install = "go get github.com/bowerbird-si/laravel-go-css-parser@latest"
+
+[[feature]]
+title = "Full sabberworm/php-css-parser v9.5.0 parity"
+text = "Lenient and strict parsing, charset handling, at-rules, declaration blocks, selectors with specificity, colors, calc(), grid line names, and comments verified against 112 PHP fixtures."
+
+[[feature]]
+title = "Zero-dependency core"
+text = "The root cssparser package imports only the Go standard library, keeping builds fast and portable with no external parser dependencies."
+
+[[feature]]
+title = "Mutable AST and queries"
+text = "Traverse and edit documents with AllDeclarationBlocks, AllRuleSets, AllValues, SelectorsBySpecificity, prefix property matching, and position-aware declaration insertion."
+
+[[feature]]
+title = "OutputFormat presets and hooks"
+text = "Render default, compact, pretty, or custom CSS with configurable spacing, indentation, string quotes, RGB hex shorthand, comment output, and block hooks."
+
+[[feature]]
+title = "Bounded against untrusted CSS"
+text = "Default caps bound input size, nesting depth, and parsed AST element counts, with linear-time selector validation and zero network or filesystem fetches for @import or url()."
+
+[[feature]]
+title = "Laravel for Go adapter"
+text = "Register laravelcssparser.New() for environment-driven Settings, bounded HTTP request and upload parsing, and CSS responses with safe Content-Type and nosniff headers."
+
+[[example]]
+title = "Parse, mutate, and minify CSS"
+lang = "go"
+code = """
+doc, err := cssparser.Parse(".banner, .hero { color: rgb(10, 100, 230); font-size: 1.5em; }")
+if err != nil {
+	panic(err)
+}
+for _, block := range doc.AllDeclarationBlocks() {
+	decl := cssparser.NewDeclaration("margin")
+	decl.SetValue(cssparser.NewSize(0, "px", false))
+	block.AddDeclaration(decl)
+}
+out, err := doc.Render(cssparser.NewCompactOutputFormat())
+"""
+
+[[example]]
+title = "Filter selectors by specificity"
+lang = "go"
+code = """
+doc, err := cssparser.Parse("#hero .title { color: red; } .title:hover { color: blue; } p { margin: 0; }")
+if err != nil {
+	panic(err)
+}
+for _, sel := range doc.SelectorsBySpecificity(">= 20") {
+	fmt.Printf("%s => %d\\n", sel.Selector(), sel.Specificity())
+}
+"""
+
+[[example]]
+title = "Laravel for Go integration"
+lang = "go"
+code = """
+app, err := laravel.New(laravel.Options{
+	Packages: []laravel.Package{
+		laravelcssparser.New(func(cfg *laravelcssparser.Config) {
+			cfg.MaxBodyBytes = 512 * 1024
+			cfg.DefaultOutputFormat = cssparser.NewCompactOutputFormat()
+		}),
+	},
+})
+"""

@@ -8,4 +8,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
-- The package scaffold.
+- Framework-free, stdlib-only core CSS parser (`cssparser`) porting `sabberworm/php-css-parser` v9.5.0: lenient and strict parsing, charset handling, escape decoding, line/column tracking, full document AST (at-rules, rule sets, declaration blocks, selectors with specificity, values, functions, colors, URLs, sizes, comments), AST mutation, and `OutputFormat` rendering (default, compact, pretty, and custom).
+- Default untrusted-stylesheet safety limits (`DefaultMaxInputBytes`, `DefaultMaxNestingDepth`, `DefaultMaxValues`), linear-time selector validation, invalid UTF-8 rejection, offline `@import`/`url()` handling, threat model (`design/threat-model.md`), and Go fuzz targets with committed seed corpora.
+- Laravel for Go adapter package (`laravelcssparser`) for `go.laravel.com` v0.3.0 with `Package` registration, `CSS_PARSER_*` environment configuration, request-scoped `Service`, bounded HTTP request and upload parsing, and CSS response/download helpers with `X-Content-Type-Options: nosniff`.
+- Shared PHP parity conformance suite synced from `bowerbird-si/laravel-rust-css-parser` (112 fixtures, 38/38 abilities covered) and user documentation (`docs/`, `docs/home.toml`, `README.md`, `cookbook_test.go`).

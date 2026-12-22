@@ -6,6 +6,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - Framework-free, stdlib-only core CSS parser (`cssparser`) porting `sabberworm/php-css-parser` v9.5.0: lenient and strict parsing, charset handling, escape decoding, line/column tracking, full document AST (at-rules, rule sets, declaration blocks, selectors with specificity, values, functions, colors, URLs, sizes, comments), AST mutation, and `OutputFormat` rendering (default, compact, pretty, and custom).

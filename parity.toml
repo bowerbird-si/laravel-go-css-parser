@@ -12,13 +12,13 @@ url = "https://github.com/MyIntervals/PHP-CSS-Parser"
 [fixtures]
 # The fixtures come from their owner, the Rust port of sabberworm/php-css-parser.
 # `scripts/kit parity sync` copies them into `path`; ability ids are shared.
-count = 112
-source = "github.com/bowerbird-si/laravel-rust-css-parser@740fee1d062ba514b124524b0f23b23f5f1663d9:conformance/fixtures"
+count = 263
+source = "github.com/bowerbird-si/laravel-rust-css-parser@283a4c7561dd2a0481839591fc99cefcabde09ca:conformance/fixtures"
 path = "testdata/conformance"
 
 [parity]
 level = "full"
-verified = 2026-12-15
+verified = 2026-12-22
 
 # ---------------------------------------------------------------------------
 # Parser, Settings, Charset, Escapes & Positions
@@ -32,8 +32,11 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "core_test.go::TestParseAndRenderBasic",
-  "testdata/conformance/parse_core.json#empty-document",
   "testdata/conformance/parse_core.json#basic-declaration-block",
+  "testdata/conformance/recovery.json#stray-closing-braces-between-rules",
+  "testdata/conformance/recovery.json#unquoted-import-location-at-eof-lenient",
+  "testdata/conformance/recovery.json#calc-whitespace-only-lenient",
+  "testdata/conformance/unicode_whitespace.json#unicode-whitespace-only-document",
 ]
 
 [[ability]]
@@ -43,9 +46,8 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
-  "testdata/conformance/comments_and_strict.json#unclosed-comment-lenient",
   "testdata/conformance/comments_and_strict.json#invalid-declaration-recovery-lenient",
-  "testdata/conformance/comments_and_strict.json#invalid-selector-recovery-lenient",
+  "testdata/conformance/comments_and_strict.json#stray-closing-brace-lenient",
 ]
 
 [[ability]]
@@ -56,18 +58,17 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "core_test.go::TestStrictErrorsAndLineNumbers",
-  "testdata/conformance/comments_and_strict.json#unclosed-comment-strict",
   "testdata/conformance/comments_and_strict.json#stray-closing-brace-strict",
-  "testdata/conformance/comments_and_strict.json#empty-declaration-value-strict",
+  "testdata/conformance/comments_and_strict.json#unclosed-media-block-strict",
 ]
 
 [[ability]]
 id = "parser.settings.default_charset"
 upstream = "Settings::withDefaultCharset(string $defaultCharset)"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
+  "divergences_test.go::TestCharsetRulesAndDefaultCharsetDoNotChangeHowTextIsRead",
   "testdata/conformance/parse_core.json#default-charset-setting",
 ]
 
@@ -75,11 +76,36 @@ tests = [
 id = "parser.settings.multibyte"
 upstream = "Settings::withMultibyteSupport(bool $multibyteSupport = true)"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/parse_core.json#multibyte-disabled-ascii",
   "testdata/conformance/parse_core.json#multibyte-enabled-unicode",
+  "testdata/conformance/unicode_whitespace.json#nbsp-joins-compound-selector",
+  "testdata/conformance/unicode_whitespace.json#nel-separates-declarations",
+]
+
+[[ability]]
+id = "parser.settings.multibyte_off_non_ascii"
+upstream = "Settings::withMultibyteSupport(false) on input that is not ASCII"
+status = "diverged"
+reason = "Without multibyte support PHP reads single bytes and fails with a RuntimeException on most non-ASCII input. The port always reads Unicode text, so that non-ASCII input parses; the setting only limits case folding and whitespace to ASCII."
+tests = [
+  "divergences_test.go::TestWithoutMultibyteSupportThePortStillReadsCharacters",
+  "conformance_test.go::TestConformanceFixtures",
+  "testdata/conformance/differences.json#diff-multibyte-off-non-ascii-value",
+  "testdata/conformance/differences.json#diff-multibyte-off-non-ascii-selector",
+]
+
+[[ability]]
+id = "parser.charset.non_utf8_text"
+upstream = "Settings::withDefaultCharset() with a non-UTF-8 charset, and an @charset rule inside the document"
+status = "diverged"
+reason = "PHP reads the text in that charset from the @charset rule on and fails with a RuntimeException on most non-ASCII input. The port parses UTF-8 text: decode bytes first with Parser::from_bytes, which honours both."
+tests = [
+  "divergences_test.go::TestCharsetRulesAndDefaultCharsetDoNotChangeHowTextIsRead",
+  "conformance_test.go::TestConformanceFixtures",
+  "testdata/conformance/differences.json#diff-charset-rule-non-utf8",
+  "testdata/conformance/differences.json#diff-default-charset-non-utf8",
 ]
 
 [[ability]]
@@ -91,17 +117,20 @@ tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/parse_core.json#identifier-and-string-escapes",
   "testdata/conformance/parse_core.json#identifier-escaped-punctuation",
+  "testdata/conformance/value_lists.json#escaped-space-between-words",
+  "testdata/conformance/value_lists.json#escaped-space-after-other-separator",
 ]
 
 [[ability]]
 id = "parser.line_numbers"
 upstream = "Positionable::getLineNumber(), getColumnNumber(), setPosition()"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "core_test.go::TestStrictErrorsAndLineNumbers",
   "testdata/conformance/parse_core.json#custom-start-line-number",
+  "testdata/conformance/recovery.json#failed-search-reports-last-line",
+  "testdata/conformance/recovery.json#selector-error-line-inside-nested-block",
 ]
 
 # ---------------------------------------------------------------------------
@@ -116,7 +145,8 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "core_test.go::TestParseAndRenderBasic",
-  "testdata/conformance/parse_core.json#whitespace-only",
+  "security_test.go::TestSecurityStrayClosingBracesAreConsumedInALoop",
+  "testdata/conformance/parse_core.json#empty-document",
   "testdata/conformance/parse_core.json#basic-declaration-block",
 ]
 
@@ -131,17 +161,33 @@ tests = [
   "testdata/conformance/mutations.json#list-remove",
   "testdata/conformance/mutations.json#list-replace",
   "testdata/conformance/mutations.json#list-splice",
+  "testdata/conformance/selectors_edge.json#mutate-replace-with-two-items",
+  "testdata/conformance/selectors_edge.json#mutate-splice-negative-offset-and-length",
+  "testdata/conformance/selectors_edge.json#mutate-insert-before-unknown-sibling-appends",
+]
+
+[[ability]]
+id = "list.contents_after_remove"
+upstream = "CSSList::replace() and CSSList::insertBefore() after CSSList::remove() or removeDeclarationBlockBySelector()"
+status = "diverged"
+reason = "A PHP list keeps a gap where an item was removed, and replace() and insertBefore() then mistake the stored key for a position: they act on a later item, or append. The port's lists are dense, so both act on the item they are given."
+tests = [
+  "conformance_test.go::TestConformanceFixtures",
+  "divergences_test.go::TestReplaceAndInsertBeforeActOnTheItemAfterARemove",
+  "testdata/conformance/differences.json#diff-replace-after-remove-acts-on-next-item",
+  "testdata/conformance/differences.json#diff-insert-before-after-remove-replaces-next",
 ]
 
 [[ability]]
 id = "list.remove_by_selector"
 upstream = "CSSList::removeDeclarationBlockBySelector($selectors, bool $removeAll = false)"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/mutations.json#list-remove-by-selector-single-and-all",
   "testdata/conformance/mutations.json#list-remove-by-selector-all",
+  "testdata/conformance/selectors_edge.json#mutate-remove-block-by-selector-keeps-nested",
+  "testdata/conformance/selectors_edge.json#mutate-remove-block-by-selector-first-match-only",
 ]
 
 [[ability]]
@@ -155,6 +201,9 @@ tests = [
   "testdata/conformance/selectors_and_queries.json#query-all-rule-sets",
   "testdata/conformance/selectors_and_queries.json#query-all-values-default",
   "testdata/conformance/selectors_and_queries.json#query-all-values-with-pattern-and-functions",
+  "testdata/conformance/selectors_edge.json#query-all-values-skips-colors",
+  "testdata/conformance/selectors_edge.json#query-all-values-in-function-arguments",
+  "testdata/conformance/selectors_edge.json#query-all-rule-sets-nested",
 ]
 
 [[ability]]
@@ -165,11 +214,11 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/selectors_and_queries.json#doc-specificity-all",
-  "testdata/conformance/selectors_and_queries.json#doc-specificity-exact",
   "testdata/conformance/selectors_and_queries.json#doc-specificity-gte",
   "testdata/conformance/selectors_and_queries.json#doc-specificity-lt",
-  "testdata/conformance/selectors_and_queries.json#doc-specificity-lte-and-gt",
-  "testdata/conformance/selectors_and_queries.json#doc-specificity-gt",
+  "testdata/conformance/selectors_edge.json#filter-leading-space-in-search",
+  "testdata/conformance/selectors_edge.json#filter-empty-search",
+  "testdata/conformance/selectors_edge.json#filter-huge-search",
 ]
 
 # ---------------------------------------------------------------------------
@@ -184,9 +233,7 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/parse_core.json#charset-utf8-valid",
-  "testdata/conformance/parse_core.json#charset-after-rule-lenient",
   "testdata/conformance/parse_core.json#charset-after-rule-strict",
-  "testdata/conformance/parse_core.json#charset-in-block-lenient",
   "testdata/conformance/parse_core.json#charset-in-block-strict",
 ]
 
@@ -200,19 +247,19 @@ tests = [
   "security_test.go::TestSecurityNeverFetchesImportOrURL",
   "testdata/conformance/at_rules.json#import-url-no-media",
   "testdata/conformance/at_rules.json#import-string-with-media",
-  "testdata/conformance/at_rules.json#import-unquoted-url-with-media",
+  "testdata/conformance/unicode_whitespace.json#form-feed-kept-in-import-media-query",
+  "testdata/conformance/recovery.json#unquoted-import-location-at-eof-lenient",
 ]
 
 [[ability]]
 id = "at_rule.namespace"
 upstream = "CSSNamespace (@namespace), getUrl(), setUrl(), getPrefix(), setPrefix(), atRuleName(), atRuleArgs()"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/at_rules.json#namespace-default-string",
   "testdata/conformance/at_rules.json#namespace-prefixed-url",
-  "testdata/conformance/mutations.json#at-rules-and-values-mutate",
+  "testdata/conformance/recovery.json#namespace-string-prefix-and-url",
 ]
 
 [[ability]]
@@ -224,7 +271,7 @@ tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/at_rules.json#keyframes-standard",
   "testdata/conformance/at_rules.json#keyframes-vendor-prefixed",
-  "testdata/conformance/mutations.json#at-rules-and-values-mutate",
+  "testdata/conformance/unicode_whitespace.json#form-feed-kept-in-keyframes-name",
 ]
 
 [[ability]]
@@ -235,11 +282,9 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/at_rules.json#media-nested-blocks",
-  "testdata/conformance/at_rules.json#media-unmatched-parens-lenient",
-  "testdata/conformance/at_rules.json#media-unmatched-parens-strict",
   "testdata/conformance/at_rules.json#container-and-scope-and-starting-style",
-  "testdata/conformance/at_rules.json#layer-statement-and-block",
   "testdata/conformance/at_rules.json#document-and-region-style-and-font-feature-values",
+  "testdata/conformance/unicode_whitespace.json#form-feed-kept-in-media-query",
 ]
 
 [[ability]]
@@ -257,11 +302,9 @@ tests = [
 id = "at_rule.statement"
 upstream = "AtRuleStatement (semicolon-terminated at-rules such as @layer reset, base;)"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/at_rules.json#layer-statement-and-block",
-  "testdata/conformance/at_rules.json#unknown-at-rule-statement-and-set",
 ]
 
 # ---------------------------------------------------------------------------
@@ -277,6 +320,11 @@ tests = [
   "conformance_test.go::TestConformanceFixtures",
   "core_test.go::TestOutputExceptionAndIgnoreExceptions",
   "testdata/conformance/mutations.json#block-set-and-remove-selectors",
+  "testdata/conformance/output_format.json#format-empty-selector-throws-output-exception",
+  "testdata/conformance/selectors_edge.json#mutate-set-selectors-array",
+  "testdata/conformance/selectors_edge.json#mutate-set-selectors-empty-string-fails",
+  "testdata/conformance/selectors_edge.json#mutate-set-selectors-trailing-comma-fails",
+  "testdata/conformance/selectors_edge.json#format-strict-block-without-selectors-fails",
 ]
 
 [[ability]]
@@ -288,8 +336,30 @@ tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/mutations.json#ruleset-add-declaration-before-sibling",
   "testdata/conformance/mutations.json#ruleset-remove-matching-and-single-declaration",
-  "testdata/conformance/mutations.json#ruleset-remove-all-and-set-declarations",
   "testdata/conformance/selectors_and_queries.json#query-declarations-prefix-and-associative",
+  "testdata/conformance/selectors_edge.json#query-declarations-associative-order",
+  "testdata/conformance/selectors_edge.json#query-declarations-empty-pattern-match",
+]
+
+[[ability]]
+id = "ruleset.legacy_rule_names"
+upstream = "RuleSet::addRule() / getRules() / getRulesAssoc() / setRules() / removeRule() / removeMatchingRules() / removeAllRules(), Declaration::getRule() / setRule() and the class alias Rule (deprecated since 9.2)"
+status = "covered"
+tests = [
+  "legacy_names_test.go::TestLegacyRuleNamesMatchDeclarationNames",
+  "legacy_names_test.go::TestLegacyRuleNamesOnAtRuleSets",
+]
+
+[[ability]]
+id = "ruleset.declarations_after_rename"
+upstream = "RuleSet::getDeclarations(), getDeclarationsAssociative() and removeMatchingDeclarations() after Declaration::setPropertyName()"
+status = "diverged"
+reason = "PHP files each declaration under the property name it was added with and keeps searching by that name, so a declaration renamed with setPropertyName() is still found and removed under its old name. The port searches by the current property name."
+tests = [
+  "conformance_test.go::TestConformanceFixtures",
+  "divergences_test.go::TestSearchUsesTheCurrentPropertyName",
+  "testdata/conformance/differences.json#diff-remove-after-rename-removes-under-old-name",
+  "testdata/conformance/differences.json#diff-remove-after-rename-misses-new-name",
 ]
 
 [[ability]]
@@ -299,10 +369,9 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
-  "testdata/conformance/parse_core.json#important-flag-and-casing",
-  "testdata/conformance/parse_core.json#custom-properties-preserve-case",
-  "testdata/conformance/parse_core.json#duplicate-properties-preserve-order",
   "testdata/conformance/mutations.json#declaration-mutate-property-value-add-value-important",
+  "testdata/conformance/parse_core.json#custom-properties-preserve-case",
+  "testdata/conformance/selectors_edge.json#mutate-declaration-add-value-list",
 ]
 
 # ---------------------------------------------------------------------------
@@ -316,13 +385,12 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
-  "testdata/conformance/selectors_and_queries.json#selector-simple-element",
   "testdata/conformance/selectors_and_queries.json#selector-combinators-and-not",
   "testdata/conformance/selectors_and_queries.json#selector-escaped-colon-and-quotes",
-  "testdata/conformance/selectors_and_queries.json#selector-invalid-whitespace-only",
-  "testdata/conformance/selectors_and_queries.json#selector-invalid-unmatched-paren",
   "testdata/conformance/selectors_and_queries.json#selector-keyframe-percentage",
-  "testdata/conformance/selectors_and_queries.json#selector-keyframe-from",
+  "testdata/conformance/unicode_whitespace.json#nbsp-inside-compound-selector-validation",
+  "testdata/conformance/selectors_edge.json#selector-unterminated-quote-before-final-newline",
+  "testdata/conformance/selectors_edge.json#selector-astral-character-is-invalid",
 ]
 
 [[ability]]
@@ -332,9 +400,10 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
-  "testdata/conformance/selectors_and_queries.json#selector-simple-element",
   "testdata/conformance/selectors_and_queries.json#selector-id-class-attr-pseudo",
-  "testdata/conformance/selectors_and_queries.json#selector-combinators-and-not",
+  "testdata/conformance/selectors_and_queries.json#selector-simple-element",
+  "testdata/conformance/selectors_edge.json#selector-pseudo-class-prefix-not-counted",
+  "testdata/conformance/selectors_edge.json#selector-pseudo-element-case-insensitive",
 ]
 
 # ---------------------------------------------------------------------------
@@ -351,7 +420,12 @@ tests = [
   "testdata/conformance/values.json#sizes-absolute-units",
   "testdata/conformance/values.json#sizes-relative-and-non-size-units",
   "testdata/conformance/values.json#sizes-scientific-and-large",
-  "testdata/conformance/mutations.json#at-rules-and-values-mutate",
+  "testdata/conformance/numbers_and_colors.json#size-leading-number-of-malformed-run",
+  "testdata/conformance/numbers_and_colors.json#size-infinite",
+  "testdata/conformance/numbers_and_colors.json#size-rounds-up-to-scientific-notation",
+  "testdata/conformance/selectors_edge.json#mutate-first-size-inside-list",
+  "testdata/conformance/selectors_edge.json#mutate-first-size-ignores-function-arguments",
+  "testdata/conformance/selectors_edge.json#mutate-first-size-infinite",
 ]
 
 [[ability]]
@@ -362,13 +436,14 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/values.json#colors-hex-variants",
-  "testdata/conformance/values.json#colors-hex-invalid-strict",
-  "testdata/conformance/values.json#colors-legacy-rgb-rgba-hsl-hsla",
   "testdata/conformance/values.json#colors-modern-syntax-and-none",
   "testdata/conformance/values.json#colors-with-var-function",
-  "testdata/conformance/values.json#colors-modern-missing-slash-strict",
-  "testdata/conformance/values.json#colors-empty-args-strict",
-  "testdata/conformance/mutations.json#at-rules-and-values-mutate",
+  "testdata/conformance/numbers_and_colors.json#hex-partial-digits",
+  "testdata/conformance/numbers_and_colors.json#hex-negative-components",
+  "testdata/conformance/numbers_and_colors.json#hex-multibyte-expanded",
+  "testdata/conformance/numbers_and_colors.json#hex-multibyte-rejected",
+  "testdata/conformance/numbers_and_colors.json#rgb-out-of-range-components",
+  "testdata/conformance/numbers_and_colors.json#rgb-hash-short-variant",
 ]
 
 [[ability]]
@@ -388,6 +463,7 @@ status = "covered"
 core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
+  "security_test.go::TestSecurityNeverFetchesImportOrURL",
   "testdata/conformance/values.json#strings-and-urls",
 ]
 
@@ -401,6 +477,7 @@ tests = [
   "testdata/conformance/values.json#functions-and-operators",
   "testdata/conformance/values.json#microsoft-filter-lenient",
   "testdata/conformance/values.json#microsoft-filter-strict",
+  "testdata/conformance/recovery.json#failed-function-operator-recovery",
 ]
 
 [[ability]]
@@ -413,6 +490,9 @@ tests = [
   "testdata/conformance/values.json#calc-basic-and-nested",
   "testdata/conformance/values.json#calc-missing-spaces-strict",
   "testdata/conformance/values.json#calc-invalid-operator-strict",
+  "testdata/conformance/recovery.json#calc-whitespace-only-lenient",
+  "testdata/conformance/recovery.json#calc-empty-is-valid",
+  "testdata/conformance/recovery.json#calc-whitespace-only-inside-function",
 ]
 
 [[ability]]
@@ -423,13 +503,15 @@ core = true
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/values.json#value-list-precedence-font-src-default",
+  "testdata/conformance/value_lists.json#escaped-space-after-other-separator",
+  "testdata/conformance/value_lists.json#whitespace-before-comma",
+  "testdata/conformance/value_lists.json#mixed-separator-precedence",
 ]
 
 [[ability]]
 id = "value.line_name"
 upstream = "LineName: CSS Grid [name ...] line name lists in strict and lenient modes"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/values.json#grid-line-names-valid",
@@ -441,10 +523,10 @@ tests = [
 id = "value.unicode_range"
 upstream = "Unicode range primitive values (U+0025-00FF, U+4??, U+0-10FFFF)"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/values.json#unicode-range-values",
+  "testdata/conformance/value_lists.json#unicode-range-after-values",
 ]
 
 # ---------------------------------------------------------------------------
@@ -460,7 +542,7 @@ tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/comments_and_strict.json#comments-every-position",
   "testdata/conformance/comments_and_strict.json#comments-on-at-rules",
-  "testdata/conformance/output_format.json#format-render-comments-enabled",
+  "testdata/conformance/unicode_whitespace.json#nbsp-ends-comment-run",
 ]
 
 # ---------------------------------------------------------------------------
@@ -489,13 +571,16 @@ tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/output_format.json#format-no-trailing-semicolon-and-custom-spaces",
   "testdata/conformance/output_format.json#format-indent-with-tabs-and-block-spacing",
+  "testdata/conformance/selectors_edge.json#format-list-separator-overrides",
+  "testdata/conformance/selectors_edge.json#format-selector-separator-and-combinator-spacing",
+  "testdata/conformance/selectors_edge.json#format-indent-with-spaces-and-tabs",
+  "testdata/conformance/selectors_edge.json#format-indent-with-three-tabs",
 ]
 
 [[ability]]
 id = "output.content_hooks"
 upstream = "OutputFormat::setBeforeAtRuleBlock(), setAfterAtRuleBlock(), setBeforeDeclarationBlock(), setAfterDeclarationBlockSelectors(), setAfterDeclarationBlock()"
 status = "covered"
-core = false
 tests = [
   "conformance_test.go::TestConformanceFixtures",
   "testdata/conformance/output_format.json#format-content-hooks",
@@ -511,6 +596,6 @@ tests = [
   "core_test.go::TestOutputExceptionAndIgnoreExceptions",
   "testdata/conformance/output_format.json#format-single-quotes-and-no-rgb-hash",
   "testdata/conformance/output_format.json#format-render-comments-enabled",
-  "testdata/conformance/output_format.json#format-empty-selector-throws-output-exception",
   "testdata/conformance/output_format.json#format-empty-selector-ignored-when-lenient",
+  "testdata/conformance/selectors_edge.json#format-lenient-skips-block-without-selectors",
 ]

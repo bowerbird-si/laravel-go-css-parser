@@ -2,7 +2,7 @@
 
 Go port of `sabberworm/php-css-parser` v9.5.0 for parsing CSS stylesheets into a mutable AST, querying selectors and values, and rendering formatted output.
 
-It ships a zero-dependency Go core package (`cssparser`) backed by 112 PHP-generated parity fixtures and a Laravel for Go adapter (`laravelcssparser`) with bounded HTTP request parsing and CSS response helpers.
+It ships a zero-dependency Go core package (`cssparser`) backed by 263 PHP-generated parity fixtures and a Laravel for Go adapter (`laravelcssparser`) with bounded HTTP request parsing and CSS response helpers.
 
 ## Reading order
 

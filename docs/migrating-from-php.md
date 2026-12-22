@@ -50,7 +50,7 @@ out, err := doc.Render(cssparser.NewCompactOutputFormat())
 | `Document::getContents()` / `append()` / `prepend()` | `doc.Contents()` / `doc.Append()` / `doc.Prepend()` |
 | `Document::getAllDeclarationBlocks()` | `doc.AllDeclarationBlocks()` |
 | `Document::getAllRuleSets()` | `doc.AllRuleSets()` |
-| `Document::getAllValues($el, $pat, $inFn)` | `doc.AllValues(el, pat, inFn)` |
+| `Document::getAllValues($el, $pat, $inFn)` | `doc.AllValues(el, inFn, pat)` (omit `$pat` for no pattern) |
 | `Document::getSelectorsBySpecificity($q)` | `doc.SelectorsBySpecificity(q)` |
 | `CSSList::removeDeclarationBlockBySelector($s, $all)` | `doc.RemoveDeclarationBlockBySelector(sels, all)` or `doc.RemoveDeclarationBlockBySelectorString(s, all)` |
 | `DeclarationBlock::getSelectors()` / `setSelectors()` | `block.Selectors()` / `block.SetSelectors()` / `block.SetSelectorsFromString()` |
@@ -76,9 +76,13 @@ out, err := doc.Render(cssparser.NewCompactOutputFormat())
 
 ## Migration notes and differences
 
-- **All 38 parity rows are covered (`0` diverged):** Parse trees, rendered CSS, selector specificity, mutations, and strict-mode error kinds match `sabberworm/php-css-parser` v9.5.0 across 112 PHP-generated fixtures.
+- **Four of the 43 abilities differ on purpose:** parse trees, rendered CSS, selector specificity, mutations, and strict-mode error kinds match `sabberworm/php-css-parser` v9.5.0 across 263 PHP-generated fixtures. The four differences follow, and the README lists them with their `parity.toml` rows.
 - **No shorthand expand/create helpers:** `sabberworm/php-css-parser` v9.0 removed the v8 shorthand expansion/creation methods (`expandShorthands`, `createShorthands`). Because this port follows v9.5.0, those v8 methods are not present.
 - **Default untrusted-input bounds:** `Settings` applies `DefaultMaxInputBytes` (10 MiB), `DefaultMaxNestingDepth` (64), and `DefaultMaxValues` (200,000) by default. Exceeding a cap returns `ErrLimitExceeded` even in lenient mode; pass `0` to disable an individual cap when parsing trusted local files.
-- **Dense list slices:** Go slices remain densely indexed after `Remove()`, so calling `Replace()` after `Remove()` replaces the exact target item rather than shifting by a sparse array key.
-- **Pure Go charsets:** Unicode escape conversion supports `utf-8`, `us-ascii`, `iso-8859-1`, `iso-8859-15`, `windows-1252`, `utf-16be`, and `utf-16le` with no C `iconv` dependency.
+- **Dense lists after `Remove`:** a PHP list keeps a gap where an item was removed, and `replace()` and `insertBefore()` then act on a later item or append. Go lists are dense, so both act on the item they are given.
+- **Searching after a rename:** PHP files each declaration under the property name it was added with and keeps searching by that name, so a declaration renamed with `setPropertyName()` is still found and removed under its old name. The port's `Declarations(pattern)`, `DeclarationsAssociative(pattern)` and `RemoveMatchingDeclarations(pattern)` go by the current name.
+- **Pure Go charsets:** Unicode escape conversion supports `utf-8`, `us-ascii`, `iso-8859-1`, `iso-8859-15`, `windows-1252`, `utf-16be`, and `utf-16le` with no C `iconv` dependency. The parser reads its input as UTF-8 whatever the charset says; PHP reads the text in the charset that the default charset setting or an `@charset` rule names, so decode bytes before parsing.
+- **Multibyte support off:** PHP then reads single bytes, counts positions in bytes and fails with a `RuntimeException` on most input that is not ASCII. The port still reads characters; the setting only limits case folding and whitespace to ASCII.
+- **Inputs that fail inside PHP:** where PHP stops with a `TypeError` or a `ValueError`, the port parses on or returns a `SourceError`. That is an `@namespace` rule whose prefix or URL is not a string, and an `@charset` rule that names no known encoding.
+- **Deprecated `Rule` names:** the `addRule`, `getRules`, `getRulesAssoc`, `setRules`, `removeRule`, `removeMatchingRules` and `removeAllRules` aliases and the `Rule` type are there as `AddRule`, `GetRules`, `GetRulesAssoc`, `SetRules`, `RemoveRule`, `RemoveMatchingRules`, `RemoveAllRules`, `Rule`, `GetRule` and `SetRule`.
 - **Unquoted keywords use `RawValue`:** Where PHP returns a raw `string` for keywords like `red`, `bold`, or `sans-serif`, Go returns `cssparser.RawValue("red")`. Quoted CSS strings are `*cssparser.CSSString`.

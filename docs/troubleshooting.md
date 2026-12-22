@@ -31,8 +31,8 @@ Diagnose and fix common parse errors, strict-mode rejections, rendering errors, 
 ### `ErrInvalidUTF8` on non-UTF-8 stylesheets
 
 - **Symptom:** `Parse` returns `ErrInvalidUTF8` (`the CSS is not valid UTF-8`).
-- **Cause:** Raw bytes are encoded in a legacy charset (such as `windows-1252` or `iso-8859-1`) while `Settings` defaults to UTF-8 with multibyte support enabled.
-- **Fix:** Set `cssparser.NewSettings().WithDefaultCharset("windows-1252")` (or decode the input to UTF-8 before parsing).
+- **Cause:** The input is not valid UTF-8, for example bytes in a legacy charset such as `windows-1252` or `iso-8859-1`. The port reads its text as UTF-8 whatever the charset settings say; PHP reads the text in the charset of the default setting or of an `@charset` rule.
+- **Fix:** Decode the input to UTF-8 before parsing. The charset settings only affect case folding and escape decoding.
 
 ### `ErrCharset` on Unicode escapes
 

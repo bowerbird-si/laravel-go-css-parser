@@ -47,7 +47,7 @@ if err != nil {
 	return err
 }
 
-for _, val := range doc.AllValues(nil, "", false) {
+for _, val := range doc.AllValues(nil, false) {
 	switch v := val.(type) {
 	case *cssparser.Size:
 		if v.IsSize() && !v.IsRelative() {

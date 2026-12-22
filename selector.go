@@ -7,13 +7,17 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
+// pcreSpace is what `\s` matches in PHP's regular expressions for specificity, which do not
+// run in UTF-8 mode: ASCII whitespace, the vertical tab included. Go's `\s` leaves that one out.
+const pcreSpace = `\t\n\x0B\f\r `
+
 var (
 	nonIDAttributesAndPseudoClassesRx = regexp.MustCompile(`(?i)(\.[\w]+)|\[(\w+)|(:(link|visited|active|hover|focus|lang|target|enabled|disabled|checked|indeterminate|root|nth-child|nth-last-child|nth-of-type|nth-last-of-type|first-child|last-child|first-of-type|last-of-type|only-child|only-of-type|empty|contains))`)
-	elementsAndPseudoElementsRx       = regexp.MustCompile(`(?i)((^|[\s+>~]+)[\w]+|:{1,2}(after|before|first-letter|first-line|selection))`)
+	// The element class is PHP's `[\s\+>\~]+` with `\s` spelled out.
+	elementsAndPseudoElementsRx = regexp.MustCompile(`(?i)((^|[` + pcreSpace + `+>~]+)[\w]+|:{1,2}(after|before|first-letter|first-line|selection))`)
 )
 
 // CalculateSpecificity computes the numeric CSS specificity of a selector string
@@ -472,7 +476,7 @@ func isValidCompoundSelector(value string) (bool, error) {
 	}
 	firstRune, _ := utf8.DecodeRuneInString(value)
 	lastRune, _ := utf8.DecodeLastRuneInString(value)
-	if unicode.IsSpace(firstRune) || unicode.IsSpace(lastRune) {
+	if isPCRESpace(firstRune) || isPCRESpace(lastRune) {
 		return false, nil
 	}
 	if isKeyframePercent(value, false) {
@@ -483,7 +487,7 @@ func isValidCompoundSelector(value string) (bool, error) {
 
 func isAllWhitespace(s string) bool {
 	for _, r := range s {
-		if !unicode.IsSpace(r) {
+		if !isPCRESpace(r) {
 			return false
 		}
 	}
@@ -492,7 +496,7 @@ func isAllWhitespace(s string) bool {
 
 func isKeyframePercent(s string, allowSurroundingSpace bool) bool {
 	if allowSurroundingSpace {
-		s = strings.TrimFunc(s, unicode.IsSpace)
+		s = strings.TrimFunc(s, isPCRESpace)
 	}
 	if len(s) < 2 || s[len(s)-1] != '%' {
 		return false
@@ -512,7 +516,7 @@ func isValidSelectorUnescapedRune(r rune, allowComma bool) bool {
 	if r >= 0x00A0 && r <= 0xFFFF {
 		return true
 	}
-	if unicode.IsSpace(r) {
+	if isPCRESpace(r) {
 		return true
 	}
 	switch r {
@@ -563,7 +567,10 @@ func scanSelectorRunes(s string, allowComma bool) bool {
 					continue
 				}
 				if qr == '\n' {
-					return false
+					if i+qsize < len(s) {
+						return false
+					}
+					break
 				}
 				i += qsize
 			}

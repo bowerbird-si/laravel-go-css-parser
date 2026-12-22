@@ -56,14 +56,17 @@ func (s *Settings) Clone() *Settings {
 	return &cp
 }
 
-// WithMultibyteSupport enables or disables multibyte character parsing.
+// WithMultibyteSupport turns Unicode case folding and Unicode whitespace on or off. The text is
+// always read as UTF-8 characters; off, only ASCII letters are folded and only ASCII whitespace
+// separates tokens.
 // Matches PHP's Settings::withMultibyteSupport.
 func (s *Settings) WithMultibyteSupport(enabled bool) *Settings {
 	s.multibyteSupport = enabled
 	return s
 }
 
-// WithDefaultCharset sets the fallback charset used when no @charset rule is present.
+// WithDefaultCharset sets the charset used for case folding and escape decoding. PHP also reads
+// the text in it; the port always reads UTF-8.
 // Empty values are ignored. Matches PHP's Settings::withDefaultCharset.
 func (s *Settings) WithDefaultCharset(charset string) *Settings {
 	if charset != "" {

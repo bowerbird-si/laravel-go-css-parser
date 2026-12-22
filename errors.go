@@ -5,7 +5,6 @@ package cssparser
 import (
 	"errors"
 	"fmt"
-	"strings"
 )
 
 var (
@@ -123,7 +122,7 @@ func formatUnexpectedTokenMessage(expected, found, matchType string) string {
 	case "identifier":
 		return fmt.Sprintf("Identifier expected. Got “%s”", found)
 	case "custom":
-		return strings.TrimSpace(expected + " " + found)
+		return phpTrim(expected + " " + found)
 	default:
 		return fmt.Sprintf("Token “%s” (%s) not found. Got “%s”.", expected, matchType, found)
 	}

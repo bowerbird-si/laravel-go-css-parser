@@ -422,22 +422,16 @@ func (f *OutputFormat) SetIndentation(indent string) *OutputFormat {
 	return f
 }
 
-// IndentWithTabs sets indentation to count tab characters (default 1 if count <= 0).
+// IndentWithTabs sets indentation to count tab characters; zero removes the indentation.
 // Matches PHP's OutputFormat::indentWithTabs.
 func (f *OutputFormat) IndentWithTabs(count int) *OutputFormat {
-	if count <= 0 {
-		count = 1
-	}
-	return f.SetIndentation(strings.Repeat("\t", count))
+	return f.SetIndentation(strings.Repeat("\t", max(count, 0)))
 }
 
-// IndentWithSpaces sets indentation to count space characters (default 2 if count <= 0).
+// IndentWithSpaces sets indentation to count space characters; zero removes the indentation.
 // Matches PHP's OutputFormat::indentWithSpaces.
 func (f *OutputFormat) IndentWithSpaces(count int) *OutputFormat {
-	if count <= 0 {
-		count = 2
-	}
-	return f.SetIndentation(strings.Repeat(" ", count))
+	return f.SetIndentation(strings.Repeat(" ", max(count, 0)))
 }
 
 // ShouldIgnoreExceptions reports whether OutputError items are skipped during rendering.

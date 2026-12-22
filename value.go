@@ -62,13 +62,11 @@ type RuleValueList struct {
 	separator  string
 }
 
-// NewRuleValueList creates an empty RuleValueList with the given separator
-// (defaults to "," if empty) and optional 1-based line number.
+// NewRuleValueList creates an empty RuleValueList with the given separator ("," for a
+// comma-separated list; the empty string is a separator of its own) and optional 1-based line
+// number.
 // Matches PHP's RuleValueList::__construct.
 func NewRuleValueList(separator string, lineNumber ...int) *RuleValueList {
-	if separator == "" {
-		separator = ","
-	}
 	line := 0
 	if len(lineNumber) > 0 {
 		line = lineNumber[0]
@@ -280,8 +278,12 @@ func parseCSSString(st *parserState) (*CSSString, error) {
 	var b strings.Builder
 	if quote == "" {
 		// Unquoted strings end in whitespace or with braces, brackets, parentheses, angle brackets.
-		for !st.isEnd() {
+		// PHP reads one more character, so they cannot end at the end of the input.
+		for {
 			p := st.peek1()
+			if p == "" {
+				return nil, newUnexpectedEOFError("1", st.peek(5, 0), "count", st.lineNumber)
+			}
 			if st.isWhitespaceChar(p) || p == "{" || p == "}" || p == "(" || p == ")" || p == "<" || p == ">" || p == "[" || p == "]" {
 				break
 			}
@@ -492,11 +494,18 @@ func (s *Size) HasUnit() bool {
 	return s.hasUnit
 }
 
-// SetUnit updates the unit string (empty string makes it unitless).
+// SetUnit updates the unit. As in PHP, the empty string is a unit of its own, distinct from
+// no unit: a size with it is not relative.
 // Matches PHP's Size::setUnit.
 func (s *Size) SetUnit(unit string) {
 	s.unit = unit
-	s.hasUnit = unit != ""
+	s.hasUnit = true
+}
+
+// ClearUnit makes this size unitless.
+func (s *Size) ClearUnit() {
+	s.unit = ""
+	s.hasUnit = false
 }
 
 // IsColorComponent reports whether this Size is a channel inside a Color.
@@ -533,6 +542,15 @@ func (s *Size) IsRelative() bool {
 // Matches PHP's Size::render.
 func (s *Size) Render(_ *OutputFormat) (string, error) {
 	val := s.size
+	if math.IsNaN(val) {
+		return "NAN" + s.unit, nil
+	}
+	if math.IsInf(val, 0) {
+		if val < 0 {
+			return "-INF" + s.unit, nil
+		}
+		return "INF" + s.unit, nil
+	}
 	// Format like PHP's (string)$float (14 significant digits).
 	raw := strconv.FormatFloat(val, 'G', 14, 64)
 	if strings.ContainsAny(raw, "eE") {
@@ -616,28 +634,11 @@ func parseSize(st *parserState, isColorComponent bool) (*Size, error) {
 		}
 	}
 
-	num := parsePHPFloat(b.String())
+	num := phpFloat(b.String())
 	if err := st.countValue(); err != nil {
 		return nil, err
 	}
 	return NewSize(num, unit, isColorComponent, st.currentLine()), nil
-}
-
-// parsePHPFloat mimics PHP's (float)$str cast on numeric prefixes.
-func parsePHPFloat(s string) float64 {
-	if s == "" {
-		return 0
-	}
-	if v, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(v) {
-		return v
-	}
-	// Fallback: parse longest valid numeric prefix (like PHP's (float) cast).
-	for end := len(s) - 1; end > 0; end-- {
-		if v, err := strconv.ParseFloat(s[:end], 64); err == nil && !math.IsNaN(v) {
-			return v
-		}
-	}
-	return 0
 }
 
 // CSSFunction represents a CSS function call value such as `rotate(90deg)` or
@@ -831,7 +832,7 @@ func parseCalcFunction(st *parserState) (*CalcFunction, error) {
 				if pk == "-" || pk == "+" {
 					before := st.peek(1, -1)
 					after := st.peek(1, 1)
-					if !st.isWhitespaceChar(before) || !st.isWhitespaceChar(after) {
+					if !st.isASCIIWhitespaceChar(before) || !st.isASCIIWhitespaceChar(after) {
 						return nil, newUnexpectedTokenError(
 							" "+pk+" ",
 							before+st.peek(2, 0),
@@ -955,11 +956,11 @@ func (c *Color) shouldRenderAsHex(format *OutputFormat) bool {
 
 func (c *Color) renderAsHex() string {
 	vals := c.Color()
-	r := int(vals["r"].(*Size).Size())
-	g := int(vals["g"].(*Size).Size())
-	b := int(vals["b"].(*Size).Size())
-	hex := fmt.Sprintf("%02x%02x%02x", uint(r), uint(g), uint(b))
-	if len(hex) == 6 && hex[0] == hex[1] && hex[2] == hex[3] && hex[4] == hex[5] {
+	hex := fmt.Sprintf("%02x%02x%02x",
+		uint64(phpFloatToInt(vals["r"].(*Size).Size())),
+		uint64(phpFloatToInt(vals["g"].(*Size).Size())),
+		uint64(phpFloatToInt(vals["b"].(*Size).Size())))
+	if hex[0] == hex[1] && hex[2] == hex[3] && hex[4] == hex[5] {
 		return "#" + string([]byte{hex[0], hex[2], hex[4]})
 	}
 	return "#" + hex
@@ -1044,27 +1045,6 @@ func (c *Color) Render(format *OutputFormat) (string, error) {
 	return c.CSSFunction.Render(format)
 }
 
-func parseHexByte(two string) float64 {
-	// Mimic PHP's \intval($str, 16) on a 2-char hex slice.
-	v := 0
-	for i := 0; i < len(two); i++ {
-		c := two[i]
-		var d int
-		switch {
-		case c >= '0' && c <= '9':
-			d = int(c - '0')
-		case c >= 'a' && c <= 'f':
-			d = int(c-'a') + 10
-		case c >= 'A' && c <= 'F':
-			d = int(c-'A') + 10
-		default:
-			return float64(v)
-		}
-		v = v*16 + d
-	}
-	return float64(v)
-}
-
 func parseColor(st *parserState) (Value, error) {
 	if st.comes("#", false) {
 		return parseHexColor(st)
@@ -1080,33 +1060,42 @@ func parseHexColor(st *parserState) (*Color, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := st.strlen(hexVal)
-	if n == 3 {
-		hexVal = string([]byte{hexVal[0], hexVal[0], hexVal[1], hexVal[1], hexVal[2], hexVal[2]})
-		n = 6
-	} else if n == 4 {
-		hexVal = string([]byte{hexVal[0], hexVal[0], hexVal[1], hexVal[1], hexVal[2], hexVal[2], hexVal[3], hexVal[3]})
-		n = 8
+	// PHP measures the identifier with strlen() (characters, bytes without multibyte support),
+	// expands it by byte offset, then measures the result again. Each step is mirrored, so every
+	// identifier yields the colour PHP computes or its "Invalid hex color value" error.
+	strlen := func(text string) int {
+		if st.settings.HasMultibyteSupport() {
+			return phpMBStrlen(text)
+		}
+		return len(text)
 	}
+	if n := strlen(hexVal); n == 3 || n == 4 {
+		expanded := make([]byte, 0, n*2)
+		for i := 0; i < n; i++ {
+			expanded = append(expanded, hexVal[i], hexVal[i])
+		}
+		hexVal = string(expanded)
+	}
+	n := strlen(hexVal)
 	line := st.currentLine()
 	var keys []string
 	vals := make(map[string]Value, 4)
 	switch n {
 	case 8:
 		keys = []string{"r", "g", "b", "a"}
-		vals["r"] = NewSize(parseHexByte(hexVal[0:2]), "", true, line)
-		vals["g"] = NewSize(parseHexByte(hexVal[2:4]), "", true, line)
-		vals["b"] = NewSize(parseHexByte(hexVal[4:6]), "", true, line)
-		alphaRaw := parseHexByte(hexVal[6:8]) / 255.0
+		vals["r"] = NewSize(float64(phpIntvalBase16(hexVal[0:2])), "", true, line)
+		vals["g"] = NewSize(float64(phpIntvalBase16(hexVal[2:4])), "", true, line)
+		vals["b"] = NewSize(float64(phpIntvalBase16(hexVal[4:6])), "", true, line)
+		alphaRaw := float64(phpIntvalBase16(hexVal[6:8])) / 255.0
 		alpha := math.Round(alphaRaw*100) / 100
 		vals["a"] = NewSize(alpha, "", true, line)
 	case 6:
 		keys = []string{"r", "g", "b"}
-		vals["r"] = NewSize(parseHexByte(hexVal[0:2]), "", true, line)
-		vals["g"] = NewSize(parseHexByte(hexVal[2:4]), "", true, line)
-		vals["b"] = NewSize(parseHexByte(hexVal[4:6]), "", true, line)
+		vals["r"] = NewSize(float64(phpIntvalBase16(hexVal[0:2])), "", true, line)
+		vals["g"] = NewSize(float64(phpIntvalBase16(hexVal[2:4])), "", true, line)
+		vals["b"] = NewSize(float64(phpIntvalBase16(hexVal[4:6])), "", true, line)
 	default:
-		return nil, newUnexpectedTokenError("Invalid hex color value", hexVal, "custom", line)
+		return nil, newUnexpectedTokenError("Invalid hex color value", lossyUTF8(hexVal), "custom", line)
 	}
 	if err := st.countValue(); err != nil {
 		return nil, err
@@ -1237,10 +1226,26 @@ func parseColorFunction(st *parserState) (Value, error) {
 }
 
 func parseValue(st *parserState, listDelimiters []string) (Value, error) {
+	// PHP keeps keywords and operators as plain strings next to the separators and compares
+	// them with separators as strings, so one whose text equals a separator takes that
+	// separator's place.
 	type stackElem struct {
 		isDelim bool
 		delim   string
 		val     Value
+	}
+	isSeparator := func(e stackElem, separator string) bool {
+		if e.isDelim {
+			return e.delim == separator
+		}
+		raw, isRaw := e.val.(RawValue)
+		return isRaw && string(raw) == separator
+	}
+	component := func(e stackElem) Value {
+		if e.isDelim {
+			return RawValue(e.delim)
+		}
+		return e.val
 	}
 	var stack []stackElem
 	if _, err := st.consumeWhiteSpace(nil); err != nil {
@@ -1281,24 +1286,29 @@ func parseValue(st *parserState, listDelimiters []string) (Value, error) {
 	for _, d := range listDelimiters {
 		n := len(stack)
 		if n == 1 {
-			return stack[0].val, nil
+			return component(stack[0]), nil
 		}
 		var newStack []stackElem
 		for offset := 0; offset < n; offset++ {
-			if offset == n-1 || !stack[offset+1].isDelim || stack[offset+1].delim != d {
+			if offset == n-1 || !isSeparator(stack[offset+1], d) {
 				newStack = append(newStack, stack[offset])
 				continue
 			}
 			length := 2
 			for i := offset + 3; i < n; i += 2 {
-				if !stack[i].isDelim || stack[i].delim != d {
+				if !isSeparator(stack[i], d) {
 					break
 				}
 				length++
 			}
 			list := NewRuleValueList(d, st.currentLine())
 			for i := offset; i-offset < length*2; i += 2 {
-				list.AddComponent(stack[i].val)
+				// For some inputs PHP reads past the end of its stack here and gets null.
+				if i >= n {
+					list.AddComponent(RawValue(""))
+					continue
+				}
+				list.AddComponent(component(stack[i]))
 			}
 			if err := st.countValue(); err != nil {
 				return nil, err
@@ -1317,7 +1327,7 @@ func parseValue(st *parserState, listDelimiters []string) (Value, error) {
 			st.currentLine(),
 		)
 	}
-	return stack[0].val, nil
+	return component(stack[0]), nil
 }
 
 func parseIdentifierOrFunction(st *parserState, ignoreCase bool) (Value, error) {

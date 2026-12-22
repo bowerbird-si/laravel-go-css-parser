@@ -4,11 +4,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,6 +61,10 @@ func TestConformanceFixtures(t *testing.T) {
 
 	total := 0
 	for _, group := range names {
+		if group == "differences" {
+			// The port differs from PHP on purpose there: TestConformanceDifferences checks both sides.
+			continue
+		}
 		cases := groups[group]
 		t.Run(group, func(t *testing.T) {
 			for _, tc := range cases {
@@ -73,10 +79,11 @@ func TestConformanceFixtures(t *testing.T) {
 	t.Logf("verified %d conformance cases across %d groups", total, len(names))
 }
 
-func runConformanceCase(t *testing.T, tc map[string]any) {
+// computeConformanceCase runs one fixture case through the port and returns what the port
+// produced, in the shape of the fixture's `out`.
+func computeConformanceCase(t *testing.T, tc map[string]any) map[string]any {
 	t.Helper()
 	op, _ := tc["op"].(string)
-	want, _ := tc["out"].(map[string]any)
 	var got map[string]any
 
 	switch op {
@@ -184,12 +191,16 @@ func runConformanceCase(t *testing.T, tc map[string]any) {
 
 		case "document_filter":
 			css := extractCSS(t, tc)
-			search, _ := tc["search"].(string)
 			doc, err := cssparser.NewParser(css, buildTestSettings(tc["settings"])).Parse()
 			if err != nil {
 				t.Fatalf("unexpected parse error: %v", err)
 			}
-			sels := doc.SelectorsBySpecificity(search)
+			var sels []*cssparser.Selector
+			if search, ok := tc["search"].(string); ok {
+				sels = doc.SelectorsBySpecificity(search)
+			} else {
+				sels = doc.SelectorsBySpecificity()
+			}
 			outSels := make([]any, 0, len(sels))
 			for _, s := range sels {
 				r, _ := s.Render(cssparser.NewOutputFormat())
@@ -240,9 +251,13 @@ func runConformanceCase(t *testing.T, tc map[string]any) {
 			got = map[string]any{"ok": true, "rule_sets": out}
 
 		case "all_values":
-			pattern, _ := tc["pattern"].(string)
 			inFunc, _ := tc["search_in_function_arguments"].(bool)
-			vals := doc.AllValues(nil, pattern, inFunc)
+			var vals []cssparser.Value
+			if pattern, ok := tc["pattern"].(string); ok {
+				vals = doc.AllValues(nil, inFunc, pattern)
+			} else {
+				vals = doc.AllValues(nil, inFunc)
+			}
 			out := make([]any, 0, len(vals))
 			for _, v := range vals {
 				out = append(out, encodeGoValue(v))
@@ -250,19 +265,29 @@ func runConformanceCase(t *testing.T, tc map[string]any) {
 			got = map[string]any{"ok": true, "values": out}
 
 		case "declarations":
-			pattern, _ := tc["pattern"].(string)
 			blockIdx := 0
 			if bi, ok := tc["block_index"].(float64); ok {
 				blockIdx = int(bi)
 			}
-			block := doc.AllDeclarationBlocks()[blockIdx]
-			decls := block.Declarations(pattern)
+			blocks := doc.AllDeclarationBlocks()
+			if blockIdx >= len(blocks) {
+				t.Fatalf("no declaration block at index %d", blockIdx)
+			}
+			var decls []*cssparser.Declaration
+			var assocSrc map[string]*cssparser.Declaration
+			if pattern, ok := tc["pattern"].(string); ok {
+				decls = blocks[blockIdx].Declarations(pattern)
+				assocSrc = blocks[blockIdx].DeclarationsAssociative(pattern)
+			} else {
+				decls = blocks[blockIdx].Declarations()
+				assocSrc = blocks[blockIdx].DeclarationsAssociative()
+			}
 			outDecls := make([]any, 0, len(decls))
 			for _, d := range decls {
 				outDecls = append(outDecls, encodeGoDeclaration(d))
 			}
 			assoc := make(map[string]any)
-			for k, d := range block.DeclarationsAssociative(pattern) {
+			for k, d := range assocSrc {
 				r, err := d.Render(cssparser.NewOutputFormat())
 				if err != nil {
 					t.Fatalf("render decl: %v", err)
@@ -311,8 +336,13 @@ func runConformanceCase(t *testing.T, tc map[string]any) {
 	default:
 		t.Fatalf("unknown op: %s", op)
 	}
+	return got
+}
 
-	assertFixtureEqual(t, want, got)
+func runConformanceCase(t *testing.T, tc map[string]any) {
+	t.Helper()
+	want, _ := tc["out"].(map[string]any)
+	assertFixtureEqual(t, want, computeConformanceCase(t, tc))
 }
 
 func extractCSS(t *testing.T, tc map[string]any) string {
@@ -691,8 +721,12 @@ func applyTestMutation(doc *cssparser.Document, action map[string]any) error {
 		idx := int(action["block_index"].(float64))
 		block := doc.AllDeclarationBlocks()[idx]
 		decl := buildTestDeclaration(action["declaration"].(map[string]any))
+		sibling := -1
 		if sibIdx, ok := action["sibling_index"].(float64); ok {
-			block.AddDeclaration(decl, block.Declarations()[int(sibIdx)])
+			sibling = int(sibIdx)
+		}
+		if sibling >= 0 && sibling < len(block.Declarations()) {
+			block.AddDeclaration(decl, block.Declarations()[sibling])
 		} else {
 			block.AddDeclaration(decl)
 		}
@@ -718,7 +752,11 @@ func applyTestMutation(doc *cssparser.Document, action map[string]any) error {
 	case "mutate_declaration":
 		bIdx := int(action["block_index"].(float64))
 		dIdx := int(action["decl_index"].(float64))
-		decl := doc.AllDeclarationBlocks()[bIdx].Declarations()[dIdx]
+		decls := doc.AllDeclarationBlocks()[bIdx].Declarations()
+		if dIdx >= len(decls) {
+			return nil
+		}
+		decl := decls[dIdx]
 		if v, ok := action["property"].(string); ok {
 			decl.SetPropertyName(v)
 		}
@@ -730,11 +768,14 @@ func applyTestMutation(doc *cssparser.Document, action map[string]any) error {
 			}
 		}
 		if v, exists := action["add_value"]; exists {
-			sep, _ := action["add_value_type"].(string)
-			if sep == "" {
-				sep = " "
+			values := []cssparser.Value{buildTestValue(v.(map[string]any))}
+			if rawSeparator, exists := action["add_value_type"]; exists {
+				// PHP casts the value to a string: null gives the empty separator.
+				separator, _ := rawSeparator.(string)
+				decl.AddValue(values, separator)
+			} else {
+				decl.AddValue(values)
 			}
-			decl.AddValue([]cssparser.Value{buildTestValue(v.(map[string]any))}, sep)
 		}
 		if v, ok := action["important"].(bool); ok {
 			decl.SetIsImportant(v)
@@ -748,6 +789,9 @@ func applyTestMutation(doc *cssparser.Document, action map[string]any) error {
 		}
 	case "mutate_at_rule":
 		idx := int(action["index"].(float64))
+		if idx >= len(doc.Contents()) {
+			return nil
+		}
 		item := doc.Contents()[idx]
 		switch node := item.(type) {
 		case *cssparser.Charset:
@@ -776,19 +820,27 @@ func applyTestMutation(doc *cssparser.Document, action map[string]any) error {
 			}
 		}
 	case "mutate_first_size":
-		for _, v := range doc.AllValues(nil, "", false) {
+		for _, v := range doc.AllValues(nil, false) {
 			if sz, ok := v.(*cssparser.Size); ok {
-				if n, ok := action["size"].(float64); ok {
+				// PHP casts the value: a number, or a string such as "1e999" (out of range is infinity).
+				switch n := action["size"].(type) {
+				case float64:
 					sz.SetSize(n)
+				case string:
+					if parsed, err := strconv.ParseFloat(n, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+						sz.SetSize(parsed)
+					}
 				}
-				if u, ok := action["unit"].(string); ok {
-					sz.SetUnit(u)
+				if rawUnit, exists := action["unit"]; exists {
+					// PHP casts the value to a string: null gives the empty unit.
+					unit, _ := rawUnit.(string)
+					sz.SetUnit(unit)
 				}
 				break
 			}
 		}
 	case "mutate_first_color":
-		for _, v := range doc.AllValues(nil, "", false) {
+		for _, v := range doc.AllValues(nil, false) {
 			if col, ok := v.(*cssparser.Color); ok {
 				pairs := action["components"].([]any)
 				keys := make([]string, 0, len(pairs))
@@ -823,6 +875,21 @@ func applyTestMutation(doc *cssparser.Document, action map[string]any) error {
 		panic("unknown mutation action: " + kind)
 	}
 	return nil
+}
+
+// encodeGoFloat writes a number as the generator does: JSON has no infinity or NaN, and PHP
+// prints them in upper case.
+func encodeGoFloat(f float64) any {
+	if math.IsNaN(f) {
+		return "NAN"
+	}
+	if math.IsInf(f, 1) {
+		return "INF"
+	}
+	if math.IsInf(f, -1) {
+		return "-INF"
+	}
+	return f
 }
 
 func nullableLine(p cssparser.Positionable) any {
@@ -897,7 +964,7 @@ func encodeGoValue(v cssparser.Value) any {
 		return map[string]any{
 			"type":               "Size",
 			"line":               nullableLine(val),
-			"size":               val.Size(),
+			"size":               encodeGoFloat(val.Size()),
 			"unit":               unit,
 			"is_color_component": val.IsColorComponent(),
 			"is_size":            val.IsSize(),
@@ -1175,6 +1242,9 @@ func assertFixtureEqual(t *testing.T, want, got map[string]any) {
 		if want["error_class"] != got["error_class"] {
 			t.Fatalf("error_class mismatch: want %v (msg=%v), got %v (msg=%v)", want["error_class"], want["message"], got["error_class"], got["message"])
 		}
+		if want["message"] != got["message"] {
+			t.Fatalf("error message mismatch: want %q, got %q", want["message"], got["message"])
+		}
 		if !reflect.DeepEqual(want["line"], got["line"]) {
 			t.Fatalf("error line mismatch: want %v, got %v (msg=%v)", want["line"], got["line"], got["message"])
 		}
@@ -1184,6 +1254,13 @@ func assertFixtureEqual(t *testing.T, want, got map[string]any) {
 			}
 		}
 		return
+	}
+	// PHP writes an empty associative array as `[]`.
+	if empty, ok := want["associative"].([]any); ok && len(empty) == 0 {
+		if assoc, ok := got["associative"].(map[string]any); ok && len(assoc) == 0 {
+			want = maps.Clone(want)
+			want["associative"] = map[string]any{}
+		}
 	}
 	if !deepEqualJSON(want, got) {
 		wb, _ := json.MarshalIndent(want, "", "  ")

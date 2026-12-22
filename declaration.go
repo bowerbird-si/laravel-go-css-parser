@@ -61,11 +61,12 @@ func (d *Declaration) SetValue(v Value) {
 }
 
 // AddValue appends one or more values to the declaration, wrapping or extending
-// a *RuleValueList with separator sep (default " ").
+// a *RuleValueList with the given list separator (a space when none is given).
 // Matches PHP's Declaration::addValue.
-func (d *Declaration) AddValue(values []Value, sep string) {
-	if sep == "" {
-		sep = " "
+func (d *Declaration) AddValue(values []Value, separator ...string) {
+	sep := " "
+	if len(separator) > 0 {
+		sep = separator[0]
 	}
 	rvl, ok := d.value.(*RuleValueList)
 	if !ok || rvl.Separator() != sep {
@@ -211,13 +212,14 @@ type RuleSetItem interface {
 	ruleSetItem()
 }
 
-// RuleSet is a container of CSS Declaration items.
+// RuleSet is a container of CSS Declarations.
 // Matches PHP's Sabberworm\CSS\RuleSet\RuleSet.
 type RuleSet struct {
 	position
 	commentContainer
-	declarations  map[string][]*Declaration
-	propertyOrder []string
+	// declarations holds them in the order they were added; searches go by the current
+	// property name and sort by position.
+	declarations []*Declaration
 }
 
 // NewRuleSet creates an empty RuleSet with optional 1-based line number.
@@ -228,28 +230,12 @@ func NewRuleSet(lineNumber ...int) *RuleSet {
 		line = lineNumber[0]
 	}
 	return &RuleSet{
-		position:     makePosition(line, -1),
-		declarations: make(map[string][]*Declaration),
+		position: makePosition(line, -1),
 	}
 }
 
 func (*RuleSet) cssListItem() {}
 func (*RuleSet) ruleSetItem() {}
-
-func (rs *RuleSet) ensureMap() {
-	if rs.declarations == nil {
-		rs.declarations = make(map[string][]*Declaration)
-	}
-}
-
-func (rs *RuleSet) hasDeclaration(target *Declaration) bool {
-	for _, list := range rs.declarations {
-		if slices.Contains(list, target) {
-			return true
-		}
-	}
-	return false
-}
 
 func comparePositionable(a, b Positionable) int {
 	al := a.LineNumber()
@@ -260,78 +246,49 @@ func comparePositionable(a, b Positionable) int {
 	return al - bl
 }
 
-// AddDeclaration adds a Declaration to the RuleSet, optionally positioned
-// immediately before sibling (adjusting column numbers on the same line).
+// AddDeclaration adds a Declaration to the RuleSet. When sibling is given and is in this rule
+// set, the declarations on its line from its column on move one column to the right, and the new
+// declaration takes its position. A declaration without a line number goes on the line after
+// the last one.
 // Matches PHP's RuleSet::addDeclaration (and legacy addRule).
 func (rs *RuleSet) AddDeclaration(decl *Declaration, sibling ...*Declaration) {
 	if decl == nil {
 		return
 	}
-	rs.ensureMap()
-	propName := decl.PropertyName()
-	if _, exists := rs.declarations[propName]; !exists {
-		rs.declarations[propName] = nil
-		rs.propertyOrder = append(rs.propertyOrder, propName)
-	}
-
-	insertIdx := len(rs.declarations[propName])
-	var sib *Declaration
+	var siblingDecl *Declaration
 	if len(sibling) > 0 {
-		sib = sibling[0]
+		siblingDecl = sibling[0]
 	}
-
-	if sib != nil {
-		sibIdx := slices.Index(rs.declarations[propName], sib)
-		sibInSet := false
-		if sibIdx >= 0 {
-			sibInSet = true
-			insertIdx = sibIdx
-		} else if rs.hasDeclaration(sib) {
-			sibInSet = true
-			for i, existing := range rs.declarations[propName] {
-				if comparePositionable(existing, sib) >= 0 {
-					insertIdx = i
-					break
-				}
+	if siblingDecl != nil && slices.Contains(rs.declarations, siblingDecl) {
+		siblingLine, siblingColumn := siblingDecl.LineNumber(), siblingDecl.ColumnNumber()
+		fromColumn := max(siblingColumn, 0)
+		for _, existing := range rs.declarations {
+			if existing.LineNumber() == siblingLine && existing.ColumnNumber() >= fromColumn {
+				existing.SetPosition(siblingLine, existing.ColumnNumber()+1)
 			}
 		}
-		if sibInSet {
-			sibLine := sib.LineNumber()
-			sibCol := sib.ColumnNumber()
-			for _, list := range rs.declarations {
-				for _, existing := range list {
-					if existing.LineNumber() == sibLine && existing.ColumnNumber() >= sibCol {
-						existing.SetPosition(sibLine, existing.ColumnNumber()+1)
-					}
-				}
-			}
-			decl.SetPosition(sibLine, sibCol)
-		}
+		decl.SetPosition(siblingLine, siblingColumn)
 	}
 
 	if !decl.HasLineNumber() {
-		col := 0
-		if decl.HasColumnNumber() {
-			col = decl.ColumnNumber()
-		}
-		existing := rs.Declarations()
-		if len(existing) > 0 {
-			last := existing[len(existing)-1]
-			decl.SetPosition(last.LineNumber()+1, col)
+		column := max(decl.ColumnNumber(), 0)
+		sorted := rs.Declarations()
+		if len(sorted) > 0 {
+			decl.SetPosition(sorted[len(sorted)-1].LineNumber()+1, column)
 		} else {
-			decl.SetPosition(1, col)
+			decl.SetPosition(1, column)
 		}
 	} else if !decl.HasColumnNumber() {
 		decl.SetPosition(decl.LineNumber(), 0)
 	}
 
-	rs.declarations[propName] = slices.Insert(rs.declarations[propName], insertIdx, decl)
+	rs.declarations = append(rs.declarations, decl)
 }
 
+// matchesPropertyPattern reports whether a property name matches a search pattern: the name
+// itself, or with a pattern ending in `-` the name without the dash and every name with that
+// prefix.
 func matchesPropertyPattern(propertyName, pattern string) bool {
-	if pattern == "" {
-		return true
-	}
 	if propertyName == pattern {
 		return true
 	}
@@ -342,35 +299,26 @@ func matchesPropertyPattern(propertyName, pattern string) bool {
 	return false
 }
 
-// Declarations returns all declarations matching the optional search pattern,
-// ordered by (line, column).
+// Declarations returns the declarations whose property name matches the optional search
+// pattern, ordered by (line, column). Without a pattern every declaration is returned; an
+// empty pattern matches only the empty property name.
 // Matches PHP's RuleSet::getDeclarations (and legacy getRules).
 func (rs *RuleSet) Declarations(searchPattern ...string) []*Declaration {
-	pattern := ""
-	if len(searchPattern) > 0 {
-		pattern = searchPattern[0]
-	}
+	hasPattern, pattern := splitSearchPattern(searchPattern)
 	var res []*Declaration
-	for _, propName := range rs.propertyOrder {
-		list, ok := rs.declarations[propName]
-		if !ok || len(list) == 0 {
-			continue
-		}
-		if matchesPropertyPattern(propName, pattern) {
-			res = append(res, list...)
+	for _, decl := range rs.declarations {
+		if !hasPattern || matchesPropertyPattern(decl.PropertyName(), pattern) {
+			res = append(res, decl)
 		}
 	}
-	slices.SortStableFunc(res, func(a, b *Declaration) int {
-		return comparePositionable(a, b)
-	})
+	slices.SortStableFunc(res, func(a, b *Declaration) int { return comparePositionable(a, b) })
 	return res
 }
 
 // SetDeclarations replaces all declarations in the RuleSet.
 // Matches PHP's RuleSet::setDeclarations (and legacy setRules).
 func (rs *RuleSet) SetDeclarations(declarations []*Declaration) {
-	rs.declarations = make(map[string][]*Declaration)
-	rs.propertyOrder = nil
+	rs.declarations = nil
 	for _, d := range declarations {
 		rs.AddDeclaration(d)
 	}
@@ -389,41 +337,27 @@ func (rs *RuleSet) DeclarationsAssociative(searchPattern ...string) map[string]*
 // RemoveDeclaration removes a Declaration by pointer identity.
 // Matches PHP's RuleSet::removeDeclaration (and legacy removeRule).
 func (rs *RuleSet) RemoveDeclaration(decl *Declaration) {
-	if decl == nil || rs.declarations == nil {
+	if decl == nil {
 		return
 	}
-	propName := decl.PropertyName()
-	list, ok := rs.declarations[propName]
-	if !ok {
-		return
-	}
-	filtered := list[:0]
-	for _, d := range list {
-		if d != decl {
-			filtered = append(filtered, d)
-		}
-	}
-	rs.declarations[propName] = filtered
+	rs.declarations = slices.DeleteFunc(rs.declarations, func(d *Declaration) bool {
+		return d == decl
+	})
 }
 
-// RemoveMatchingDeclarations removes every declaration matching searchPattern.
+// RemoveMatchingDeclarations removes every declaration whose property name matches
+// searchPattern.
 // Matches PHP's RuleSet::removeMatchingDeclarations (and legacy removeMatchingRules).
 func (rs *RuleSet) RemoveMatchingDeclarations(searchPattern string) {
-	if rs.declarations == nil {
-		return
-	}
-	for propName := range rs.declarations {
-		if matchesPropertyPattern(propName, searchPattern) {
-			delete(rs.declarations, propName)
-		}
-	}
+	rs.declarations = slices.DeleteFunc(rs.declarations, func(d *Declaration) bool {
+		return matchesPropertyPattern(d.PropertyName(), searchPattern)
+	})
 }
 
 // RemoveAllDeclarations clears every declaration from the RuleSet.
 // Matches PHP's RuleSet::removeAllDeclarations (and legacy removeAllRules).
 func (rs *RuleSet) RemoveAllDeclarations() {
-	rs.declarations = make(map[string][]*Declaration)
-	rs.propertyOrder = nil
+	rs.declarations = nil
 }
 
 // Render serializes the declarations in the RuleSet.
@@ -781,3 +715,92 @@ func parseDeclarationBlock(st *parserState, isKeyframe bool) (*DeclarationBlock,
 
 // FormatErrorHelper ensures fmt is referenced if needed.
 var _ = fmt.Sprintf
+
+// Rule is the name Declaration had before sabberworm/php-css-parser 9.2; it is still an alias
+// there until v10.0. Matches PHP's Sabberworm\CSS\Rule\Rule.
+type Rule = *Declaration
+
+// GetRule is the name PropertyName had before sabberworm/php-css-parser 9.2.
+// Matches PHP's Rule::getRule.
+func (d *Declaration) GetRule() string {
+	return d.PropertyName()
+}
+
+// SetRule is the name SetPropertyName had before sabberworm/php-css-parser 9.2.
+// Matches PHP's Rule::setRule.
+func (d *Declaration) SetRule(propertyName string) {
+	d.SetPropertyName(propertyName)
+}
+
+// The deprecated `Rule` names of the declaration methods, kept until v10.0 of the PHP package.
+// Each one is the method named in its comment.
+
+// AddRule matches PHP's RuleSet::addRule.
+func (rs *RuleSet) AddRule(declaration *Declaration, sibling ...*Declaration) {
+	rs.AddDeclaration(declaration, sibling...)
+}
+
+// GetRules matches PHP's RuleSet::getRules.
+func (rs *RuleSet) GetRules(searchPattern ...string) []*Declaration {
+	return rs.Declarations(searchPattern...)
+}
+
+// GetRulesAssoc matches PHP's RuleSet::getRulesAssoc.
+func (rs *RuleSet) GetRulesAssoc(searchPattern ...string) map[string]*Declaration {
+	return rs.DeclarationsAssociative(searchPattern...)
+}
+
+// SetRules matches PHP's RuleSet::setRules.
+func (rs *RuleSet) SetRules(declarations []*Declaration) {
+	rs.SetDeclarations(declarations)
+}
+
+// RemoveRule matches PHP's RuleSet::removeRule.
+func (rs *RuleSet) RemoveRule(declaration *Declaration) {
+	rs.RemoveDeclaration(declaration)
+}
+
+// RemoveMatchingRules matches PHP's RuleSet::removeMatchingRules.
+func (rs *RuleSet) RemoveMatchingRules(searchPattern string) {
+	rs.RemoveMatchingDeclarations(searchPattern)
+}
+
+// RemoveAllRules matches PHP's RuleSet::removeAllRules.
+func (rs *RuleSet) RemoveAllRules() {
+	rs.RemoveAllDeclarations()
+}
+
+// AddRule matches PHP's DeclarationBlock::addRule.
+func (db *DeclarationBlock) AddRule(declaration *Declaration, sibling ...*Declaration) {
+	db.AddDeclaration(declaration, sibling...)
+}
+
+// GetRules matches PHP's DeclarationBlock::getRules.
+func (db *DeclarationBlock) GetRules(searchPattern ...string) []*Declaration {
+	return db.RuleSet().GetRules(searchPattern...)
+}
+
+// GetRulesAssoc matches PHP's DeclarationBlock::getRulesAssoc.
+func (db *DeclarationBlock) GetRulesAssoc(searchPattern ...string) map[string]*Declaration {
+	return db.RuleSet().GetRulesAssoc(searchPattern...)
+}
+
+// SetRules matches PHP's DeclarationBlock::setRules.
+func (db *DeclarationBlock) SetRules(declarations []*Declaration) {
+	db.RuleSet().SetRules(declarations)
+}
+
+// RemoveRule matches PHP's DeclarationBlock::removeRule.
+func (db *DeclarationBlock) RemoveRule(declaration *Declaration) {
+	db.RuleSet().RemoveRule(declaration)
+}
+
+// RemoveMatchingRules matches PHP's DeclarationBlock::removeMatchingRules.
+func (db *DeclarationBlock) RemoveMatchingRules(searchPattern string) {
+	db.RuleSet().RemoveMatchingRules(searchPattern)
+}
+
+// RemoveAllRules matches PHP's DeclarationBlock::removeAllRules.
+func (db *DeclarationBlock) RemoveAllRules() {
+	db.RuleSet().RemoveAllRules()
+}

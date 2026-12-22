@@ -5,7 +5,6 @@ package cssparser
 import (
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,77 +38,28 @@ func newParserState(text string, settings *Settings, lineNumber int) (*parserSta
 	if lineNumber < 1 {
 		lineNumber = 1
 	}
-	st := &parserState{
-		settings:   settings,
-		text:       text,
-		lineNumber: lineNumber,
+	// The text is read as UTF-8 characters whatever the settings say, so positions count characters.
+	if !utf8.ValidString(text) {
+		return nil, ErrInvalidUTF8
 	}
-	if err := st.setCharset(settings.DefaultCharset()); err != nil {
-		return nil, err
+	offsets := make([]int, 0, len(text)+1)
+	for i := range text {
+		offsets = append(offsets, i)
 	}
-	return st, nil
+	offsets = append(offsets, len(text))
+	return &parserState{
+		settings:    settings,
+		text:        text,
+		charOffsets: offsets,
+		lineNumber:  lineNumber,
+		charset:     settings.DefaultCharset(),
+	}, nil
 }
 
-func (s *parserState) setCharset(charset string) error {
+// setCharset records the charset. PHP reads the text in that charset from then on; the port
+// always reads characters, and the charset only matters for case folding and escapes.
+func (s *parserState) setCharset(charset string) {
 	s.charset = charset
-	offsets, err := splitCharOffsets(s.text, charset, s.settings.HasMultibyteSupport())
-	if err != nil {
-		return err
-	}
-	s.charOffsets = offsets
-	return nil
-}
-
-func splitCharOffsets(text, charset string, multibyte bool) ([]int, error) {
-	if !multibyte {
-		offsets := make([]int, len(text)+1)
-		for i := range offsets {
-			offsets[i] = i
-		}
-		return offsets, nil
-	}
-	norm := normalizeCharset(charset)
-	switch norm {
-	case "utf-8":
-		if !utf8.ValidString(text) {
-			return nil, ErrInvalidUTF8
-		}
-		offsets := make([]int, 0, len(text)+1)
-		for i := range text {
-			offsets = append(offsets, i)
-		}
-		offsets = append(offsets, len(text))
-		return offsets, nil
-	case "utf-16be", "utf-16le":
-		offsets := make([]int, 0, len(text)/2+1)
-		i := 0
-		for i < len(text) {
-			offsets = append(offsets, i)
-			if i+1 >= len(text) {
-				break
-			}
-			var u uint16
-			if norm == "utf-16be" {
-				u = uint16(text[i])<<8 | uint16(text[i+1])
-			} else {
-				u = uint16(text[i+1])<<8 | uint16(text[i])
-			}
-			if u >= 0xD800 && u <= 0xDBFF && i+3 < len(text) {
-				i += 4
-			} else {
-				i += 2
-			}
-		}
-		offsets = append(offsets, len(text))
-		return offsets, nil
-	default:
-		// Single-byte encodings (iso-8859-1, iso-8859-15, windows-1252, us-ascii, etc.)
-		offsets := make([]int, len(text)+1)
-		for i := range offsets {
-			offsets[i] = i
-		}
-		return offsets, nil
-	}
 }
 
 func (s *parserState) charCount() int {
@@ -281,10 +231,18 @@ func (s *parserState) isWhitespaceChar(ch string) bool {
 	}
 	if s.settings.HasMultibyteSupport() && normalizeCharset(s.charset) == "utf-8" {
 		r, _ := utf8.DecodeRuneInString(ch)
-		return unicode.IsSpace(r)
+		return isPCRESpace(r)
 	}
 	c := ch[0]
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
+}
+
+// isASCIIWhitespaceChar matches `\s` in a PHP regular expression that does not run in UTF-8 mode.
+func (s *parserState) isASCIIWhitespaceChar(ch string) bool {
+	if ch == "" {
+		return false
+	}
+	return isASCIIWhitespaceRune(rune(ch[0]))
 }
 
 func isHexDigit(b byte) bool {
@@ -296,7 +254,7 @@ func (s *parserState) parseCharacter(isForIdentifier bool) (string, bool, error)
 		if _, err := s.consumeString(`\`); err != nil {
 			return "", false, err
 		}
-		if s.comes("\n", false) || s.comes("\r", false) {
+		if s.comes(`\n`, false) || s.comes(`\r`, false) {
 			return "", true, nil
 		}
 		p := s.peek1()
@@ -508,7 +466,6 @@ func (s *parserState) consumeWhiteSpace(comments *[]*Comment) (string, error) {
 func (s *parserState) consumeUntil(stopChars []string, allowEOF bool, includeEnd bool, consumeEnd bool, comments *[]*Comment) (string, error) {
 	var consumed strings.Builder
 	startPos := s.pos
-	startLine := s.lineNumber
 
 	cms, err := s.consumeComments()
 	if err != nil {
@@ -535,7 +492,6 @@ func (s *parserState) consumeUntil(stopChars []string, allowEOF bool, includeEnd
 				consumed.WriteString(ch)
 			} else if !consumeEnd {
 				s.pos -= s.strlen(ch)
-				s.lineNumber -= strings.Count(ch, "\n")
 			}
 			return consumed.String(), nil
 		}
@@ -554,7 +510,6 @@ func (s *parserState) consumeUntil(stopChars []string, allowEOF bool, includeEnd
 	}
 
 	s.pos = startPos
-	s.lineNumber = startLine
 	expected := `One of ("` + strings.Join(stopChars, `","`) + `")`
 	return "", newUnexpectedEOFError(expected, s.peek(5, 0), "search", s.lineNumber)
 }

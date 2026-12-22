@@ -136,3 +136,40 @@ func TestSecurityNeverFetchesImportOrURL(t *testing.T) {
 		t.Fatalf("unexpected render output: %s", out)
 	}
 }
+
+// In lenient mode a stray closing brace at the root is consumed in a loop, so a stylesheet of
+// nothing else cannot grow the call stack with the input.
+func TestSecurityStrayClosingBracesAreConsumedInALoop(t *testing.T) {
+	css := strings.Repeat("}", cssparser.DefaultMaxInputBytes)
+	document, err := cssparser.Parse(css, cssparser.NewSettings())
+	if err != nil {
+		t.Fatalf("parse %d closing braces: %v", len(css), err)
+	}
+	if len(document.Contents()) != 0 {
+		t.Fatalf("the document has %d items, want none", len(document.Contents()))
+	}
+}
+
+// A hex colour with multibyte characters and value lists that end in a separator are measured
+// before anything indexes them.
+func TestSecurityMultibyteAndSeparatorValuesNeverPanic(t *testing.T) {
+	t.Parallel()
+	for _, css := range []string{
+		"a{color:#abé}",
+		"a{color:#aé}",
+		"a{color:#aééé}",
+		"a{b:1--x(,;}",
+		`a{b:1rad/\ ;}`,
+		`a{b:a,\  }`,
+	} {
+		for _, settings := range []*cssparser.Settings{cssparser.NewSettings(), cssparser.NewSettings().BeStrict()} {
+			document, err := cssparser.Parse(css, settings)
+			if err != nil {
+				continue
+			}
+			if _, err := document.Render(cssparser.NewOutputFormat()); err != nil {
+				t.Fatalf("render %q: %v", css, err)
+			}
+		}
+	}
+}

@@ -24,7 +24,9 @@ Laravel for Go adapter `laravelcssparser`).
 | **SSRF / local file disclosure via CSS directives** | `@import url("http://169.254.169.254/...")` or `background: url("file:///etc/passwd")` | The parser is purely in-memory and never opens network connections, spawns processes, or reads filesystem paths referenced by `@import` or `url()`. Root package `cssparser` imports only Go standard library packages and zero `net`/`os` I/O packages. |
 | **ReDoS in selector validation or specificity** | Pathological selectors with long runs of quotes, escapes, or invalid trailing characters | `IsValidSelector`, `IsValidKeyframeSelector`, and compound selector validation use linear-time O(n) hand-written scanners with zero backtracking. `CalculateSpecificity` uses Go's RE2 `regexp` engine, which guarantees linear-time matching. |
 | **Infinite loops in lenient error recovery** | Malformed tokens, unclosed comments, unclosed strings, or stray braces | Lenient recovery in `parseList` always advances by at least one character if a failed parse consumes nothing, unclosed comments jump to EOF, and unclosed `calc()` parentheses terminate cleanly on EOF. All three parsers have committed fuzz targets. |
-| **Invalid UTF-8 smuggling** | Raw non-UTF-8 byte sequences in UTF-8 mode | When multibyte support is enabled with UTF-8 charset, `utf8.ValidString` is verified upfront and invalid bytes fail with `ErrInvalidUTF8`. |
+| **Stack overflow without nesting** | A long run of stray closing braces at the root in lenient mode, or any other input whose size drives a call chain | Only nesting recurses. Stray closing braces are consumed in a loop, as are value lists, comments and strings. |
+| **Out-of-bounds access in value parsing** | A hex colour with multibyte characters, such as `#abé` | The identifier is measured before it is expanded and indexed, in PHP's order. The release review found the input in a differential run; it has a conformance case now. |
+| **Invalid UTF-8 smuggling** | Raw non-UTF-8 byte sequences | The text is checked to be valid UTF-8 before parsing, whatever the settings; invalid bytes fail with `ErrInvalidUTF8`. |
 | **MIME sniffing on CSS HTTP responses** | Browser misinterpreting rendered CSS served by an HTTP endpoint | Adapter `Service.Response` sets `Content-Type: text/css; charset=utf-8` and `X-Content-Type-Options: nosniff`. |
 | **CSS injection / XSS when embedding rendered CSS in HTML** | Unsanitized user CSS containing `</style>` or `javascript:` URLs rendered into an inline `<style>` tag | Documented in `docs/security.md`: applications must validate URL schemes (`url()` and `@import`) and escape or serve rendered CSS as an external stylesheet with CSP rather than raw inline `<style>` text. |
 
@@ -38,3 +40,12 @@ Laravel for Go adapter `laravelcssparser`).
   `testdata/fuzz/`.
 - `stdlib_test.go` enforces that the root `cssparser` package imports only the Go
   standard library.
+- A differential run compares the port with PHP on random inputs: 160,000
+  stylesheets, 20,000 selectors and 15,000 queries, mutations and formats. In
+  the default configuration the port differs from PHP only where PHP itself
+  stops with a `TypeError` or a `ValueError`, and on stylesheets that hold an
+  `@charset "iso-8859-1"` rule. The queries, mutations and formats differ only
+  where the port does not follow two PHP defects: a list item replaced or
+  inserted after a removal, and a declaration searched by the name it was added
+  with. Those inputs are committed as conformance fixtures.
+- `Size` rendering is compared with PHP on 106,374 doubles. No difference.

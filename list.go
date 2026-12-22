@@ -5,7 +5,6 @@ package cssparser
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -561,8 +560,9 @@ type CSSBlockList interface {
 	AllDeclarationBlocks() []*DeclarationBlock
 	// AllRuleSets returns all RuleSet and AtRuleSet nodes recursively.
 	AllRuleSets() []RuleSetItem
-	// AllValues returns all non-raw Value nodes recursively, optionally filtered.
-	AllValues(element any, ruleSearchPattern string, searchInFunctionArguments bool) []Value
+	// AllValues returns all non-raw Value nodes recursively, optionally filtered by property
+	// name pattern and whether to descend into function arguments.
+	AllValues(element any, searchInFunctionArguments bool, ruleSearchPattern ...string) []Value
 }
 
 func allDeclarationBlocks(contents []ListItem) []*DeclarationBlock {
@@ -595,7 +595,9 @@ func allRuleSets(contents []ListItem) []RuleSetItem {
 	return res
 }
 
-func collectValues(element any, ruleSearchPattern string, searchInFunctionArguments bool) []Value {
+// collectValues collects the non-raw values below element. Without a pattern it takes every
+// declaration; with one, the declarations whose property name matches it.
+func collectValues(element any, hasPattern bool, ruleSearchPattern string, searchInFunctionArguments bool) []Value {
 	var res []Value
 	switch elem := element.(type) {
 	case CSSBlockList:
@@ -603,17 +605,23 @@ func collectValues(element any, ruleSearchPattern string, searchInFunctionArgume
 			// Statement at-rules and KeyFrame do not implement CSSBlockList/DeclarationList.
 			switch item.(type) {
 			case CSSBlockList, DeclarationList:
-				res = append(res, collectValues(item, ruleSearchPattern, searchInFunctionArguments)...)
+				res = append(res, collectValues(item, hasPattern, ruleSearchPattern, searchInFunctionArguments)...)
 			}
 		}
 	case DeclarationList:
-		for _, decl := range elem.Declarations(ruleSearchPattern) {
-			res = append(res, collectValues(decl, ruleSearchPattern, searchInFunctionArguments)...)
+		var declarations []*Declaration
+		if hasPattern {
+			declarations = elem.Declarations(ruleSearchPattern)
+		} else {
+			declarations = elem.Declarations()
+		}
+		for _, decl := range declarations {
+			res = append(res, collectValues(decl, hasPattern, ruleSearchPattern, searchInFunctionArguments)...)
 		}
 	case *Declaration:
 		if v := elem.Value(); v != nil {
 			if _, isRaw := v.(RawValue); !isRaw {
-				res = append(res, collectValues(v, ruleSearchPattern, searchInFunctionArguments)...)
+				res = append(res, collectValues(v, hasPattern, ruleSearchPattern, searchInFunctionArguments)...)
 			}
 		}
 	case ValueList:
@@ -627,7 +635,7 @@ func collectValues(element any, ruleSearchPattern string, searchInFunctionArgume
 					continue
 				}
 				if _, isRaw := comp.(RawValue); !isRaw {
-					res = append(res, collectValues(comp, ruleSearchPattern, searchInFunctionArguments)...)
+					res = append(res, collectValues(comp, hasPattern, ruleSearchPattern, searchInFunctionArguments)...)
 				}
 			}
 		}
@@ -678,31 +686,31 @@ func (d *Document) AllRuleSets() []RuleSetItem {
 }
 
 // AllValues finds all non-raw Value nodes recursively starting from element
-// (defaults to d when nil), filtered by optional ruleSearchPattern and
-// searchInFunctionArguments.
+// (defaults to d when nil). An optional ruleSearchPattern narrows the search to the
+// declarations whose property name matches it; an empty one matches only the empty property
+// name. searchInFunctionArguments also descends into function and calc() arguments and colour
+// components.
 // Matches PHP's CSSBlockList::getAllValues.
-func (d *Document) AllValues(element any, ruleSearchPattern string, searchInFunctionArguments bool) []Value {
+func (d *Document) AllValues(element any, searchInFunctionArguments bool, ruleSearchPattern ...string) []Value {
 	if element == nil {
 		element = d
 	}
-	return collectValues(element, ruleSearchPattern, searchInFunctionArguments)
+	hasPattern, pattern := splitSearchPattern(ruleSearchPattern)
+	return collectValues(element, hasPattern, pattern, searchInFunctionArguments)
 }
 
 // SelectorsBySpecificity returns all Selectors in the document matching an
 // optional specificity filter (e.g. "", "100", ">= 100", "< 100", "== 11").
 // Matches PHP's Document::getSelectorsBySpecificity.
 func (d *Document) SelectorsBySpecificity(specificitySearch ...string) []*Selector {
-	search := ""
-	if len(specificitySearch) > 0 {
-		search = specificitySearch[0]
+	if len(specificitySearch) == 0 {
+		return d.allSelectors()
 	}
+	// PHP casts the operand with (int); an explicit empty search means a specificity of 0.
+	search := specificitySearch[0]
 	var res []*Selector
 	for _, block := range d.AllDeclarationBlocks() {
 		for _, sel := range block.Selectors() {
-			if search == "" {
-				res = append(res, sel)
-				continue
-			}
 			comparator := "==="
 			parts := strings.Split(search, " ")
 			targetStr := parts[0]
@@ -710,8 +718,8 @@ func (d *Document) SelectorsBySpecificity(specificitySearch ...string) []*Select
 				comparator = parts[0]
 				targetStr = parts[1]
 			}
-			target, _ := strconv.Atoi(targetStr)
-			spec := sel.Specificity()
+			target := phpIntval(targetStr)
+			spec := int64(sel.Specificity())
 			var matched bool
 			switch comparator {
 			case "<=":
@@ -729,6 +737,15 @@ func (d *Document) SelectorsBySpecificity(specificitySearch ...string) []*Select
 				res = append(res, sel)
 			}
 		}
+	}
+	return res
+}
+
+// allSelectors returns every selector of every declaration block, in document order.
+func (d *Document) allSelectors() []*Selector {
+	var res []*Selector
+	for _, block := range d.AllDeclarationBlocks() {
+		res = append(res, block.Selectors()...)
 	}
 	return res
 }
@@ -792,13 +809,15 @@ func (a *AtRuleBlockList) AllRuleSets() []RuleSetItem {
 	return allRuleSets(a.contents)
 }
 
-// AllValues finds all non-raw Value nodes recursively inside this block list.
+// AllValues finds all non-raw Value nodes recursively inside this block list, with the same
+// arguments as Document.AllValues.
 // Matches PHP's CSSBlockList::getAllValues.
-func (a *AtRuleBlockList) AllValues(element any, ruleSearchPattern string, searchInFunctionArguments bool) []Value {
+func (a *AtRuleBlockList) AllValues(element any, searchInFunctionArguments bool, ruleSearchPattern ...string) []Value {
 	if element == nil {
 		element = a
 	}
-	return collectValues(element, ruleSearchPattern, searchInFunctionArguments)
+	hasPattern, pattern := splitSearchPattern(ruleSearchPattern)
+	return collectValues(element, hasPattern, pattern, searchInFunctionArguments)
 }
 
 // Render renders `@type[ arguments] { ... }`.
@@ -982,6 +1001,21 @@ func parseList(st *parserState, list CSSList) error {
 
 func parseListItem(st *parserState, list CSSList) (ListItem, bool, error) {
 	isRoot := list.IsRootList()
+	for st.comes("}", false) {
+		if !isRoot {
+			// End of non-root list.
+			return nil, true, nil
+		}
+		if !st.settings.UsesLenientParsing() {
+			return nil, false, newSourceError("Unopened {", st.currentLine())
+		}
+		if _, err := st.consumeCount(1); err != nil {
+			return nil, false, err
+		}
+		if st.isEnd() {
+			return nil, false, nil
+		}
+	}
 	if st.comes("@", false) {
 		atRule, err := parseAtRule(st)
 		if err != nil {
@@ -998,24 +1032,9 @@ func parseListItem(st *parserState, list CSSList) (ListItem, bool, error) {
 			if len(list.Contents()) > 0 {
 				return nil, false, newUnexpectedTokenError("@charset must be the first parseable token in a document", "", "custom", st.currentLine())
 			}
-			if err := st.setCharset(cs.Charset()); err != nil {
-				return nil, false, err
-			}
+			st.setCharset(cs.Charset())
 		}
 		return atRule, false, nil
-	}
-	if st.comes("}", false) {
-		if isRoot {
-			if st.settings.UsesLenientParsing() {
-				if _, err := st.consumeCount(1); err != nil {
-					return nil, false, err
-				}
-				return parseListItem(st, list)
-			}
-			return nil, false, newSourceError("Unopened {", st.currentLine())
-		}
-		// End of non-root list.
-		return nil, true, nil
 	}
 	_, isKF := list.(*KeyFrame)
 	block, err := parseDeclarationBlock(st, isKF)
@@ -1056,7 +1075,7 @@ func parseAtRule(st *parserState) (ListItem, error) {
 			if err != nil {
 				return nil, err
 			}
-			mq = strings.TrimSpace(rawMQ)
+			mq = phpTrim(rawMQ)
 		}
 		if _, err := st.consumeUntil([]string{";"}, true, true, true, nil); err != nil {
 			return nil, err
@@ -1089,7 +1108,7 @@ func parseAtRule(st *parserState) (ListItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		kf.SetAnimationName(strings.TrimSpace(animName))
+		kf.SetAnimationName(phpTrim(animName))
 		if err := parseList(st, kf); err != nil {
 			return nil, err
 		}
@@ -1144,7 +1163,7 @@ func parseAtRule(st *parserState) (ListItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		args := strings.TrimSpace(rawArgs)
+		args := phpTrim(rawArgs)
 		if st.comes(";", false) {
 			if _, err := st.consumeString(";"); err != nil {
 				return nil, err

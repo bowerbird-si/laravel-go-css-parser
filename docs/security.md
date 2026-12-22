@@ -15,6 +15,8 @@ This package treats all CSS input as untrusted. It is a **parser, AST, and rende
 - **AST element limit (`DefaultMaxValues` = 200,000):** Caps total parsed list items, declarations, selectors, values, and comments per parse to prevent CPU or memory amplification from flat stylesheets.
 - **Limits hold in lenient mode:** Exceeding any resource bound always returns `cssparser.ErrLimitExceeded` (`*cssparser.LimitError`) and is never swallowed by lenient error recovery.
 - **Strictly offline parsing:** `@import` and `url()` directives are stored as inert AST nodes (`*Import`, `*URL`). Neither the core package nor the adapter performs network requests or filesystem reads on CSS URLs.
+- **No recursion on input size:** nesting is the only thing that recurses, and the depth limit bounds it. Every other loop, including the lenient recovery from stray closing braces, malformed values and unterminated strings, advances through the input.
+- **Every value checked:** a hex colour is measured before anything indexes it, whatever characters it holds.
 - **Linear-time selector validation:** `IsValidSelector`, `IsValidKeyframeSelector`, and compound selector parsing use linear-time scanners without backtracking regular expressions.
 - **Bounded HTTP reads and safe CSS headers:** `laravelcssparser.Service.ParseRequest` and `ParseUpload` cap reads with `Config.MaxBodyBytes` (default 1 MiB). `Service.Response` sets `Content-Type: text/css; charset=utf-8` and `X-Content-Type-Options: nosniff`, and `Download` rejects path separators and control characters in filenames.
 

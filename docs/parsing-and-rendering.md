@@ -10,8 +10,8 @@ Start from `cssparser.NewSettings()` and chain only the options you need:
 | --- | --- | --- |
 | `WithLenientParsing(bool)` | `true` | Skip malformed declarations, invalid selectors, and unclosed comments |
 | `BeStrict()` | — | Shortcut for `WithLenientParsing(false)`; returns typed errors on syntax issues |
-| `WithDefaultCharset(string)` | `"utf-8"` | Fallback charset when the stylesheet has no leading `@charset` rule |
-| `WithMultibyteSupport(bool)` | `true` | Enable UTF-8/multibyte scanning and Unicode case folding |
+| `WithDefaultCharset(string)` | `"utf-8"` | Charset for case folding and escape decoding; the text is always read as UTF-8 |
+| `WithMultibyteSupport(bool)` | `true` | Unicode case folding and Unicode whitespace; off, ASCII only |
 | `WithMaxInputBytes(int)` | `10 MiB` | Upper bound on input size in bytes (`<= 0` disables) |
 | `WithMaxNestingDepth(int)` | `64` | Maximum nesting depth for at-rules, `calc()`, functions, and selector parens |
 | `WithMaxValues(int)` | `200000` | Maximum total parsed AST items, declarations, selectors, values, and comments |
@@ -33,7 +33,7 @@ On `*Document` and `*AtRuleBlockList`:
 
 - `AllDeclarationBlocks()` returns every `*DeclarationBlock` recursively.
 - `AllRuleSets()` returns every `RuleSetItem` (`*RuleSet` and `*AtRuleSet`) recursively.
-- `AllValues(element, ruleSearchPattern, searchInFunctionArguments)` collects non-raw `Value` nodes recursively. A pattern ending in `-` (for example `"font-"`) matches both `"font"` and `"font-*"`.
+- `AllValues(element, searchInFunctionArguments, ruleSearchPattern...)` collects non-raw `Value` nodes recursively. Without a pattern it takes every declaration; an empty pattern takes only the declarations with an empty property name. A pattern ending in `-` (for example `"font-"`) matches both `"font"` and `"font-*"`.
 - `Document.SelectorsBySpecificity(filter)` filters selectors across the document using `""`, `"100"`, `"== 11"`, `"< 100"`, `"<= 100"`, `"> 100"`, or `">= 100"`.
 
 ## OutputFormat presets and options

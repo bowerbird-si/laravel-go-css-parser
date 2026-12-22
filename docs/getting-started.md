@@ -5,7 +5,7 @@ Install `laravel-go-css-parser`, parse a stylesheet into an AST, mutate its decl
 ## Prerequisites
 
 - Go 1.27 or newer
-- For the optional `laravelcssparser` adapter: a `go.laravel.com` v0.3.0 application
+- For the optional `laravelcssparser` adapter: a `go.laravel.com` v0.4.0 application
 
 ## Installation
 

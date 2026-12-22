@@ -1,5 +1,5 @@
 // Package laravelcssparser integrates github.com/bowerbird-si/laravel-go-css-parser
-// with Laravel for Go (go.laravel.com v0.3.0).
+// with Laravel for Go (go.laravel.com v0.4.0).
 //
 // It provides a laravel.Package, request-scoped Service, bounded HTTP request
 // and upload parsing helpers, and CSS response helpers with safe headers.

@@ -15,15 +15,23 @@ import (
 const pcreSpace = `\t\n\x0B\f\r `
 
 var (
-	nonIDAttributesAndPseudoClassesRx = regexp.MustCompile(`(?i)(\.[\w]+)|\[(\w+)|(:(link|visited|active|hover|focus|lang|target|enabled|disabled|checked|indeterminate|root|nth-child|nth-last-child|nth-of-type|nth-last-of-type|first-child|last-child|first-of-type|last-of-type|only-child|only-of-type|empty|contains))`)
+	nonIDAttributesAndPseudoClassesRx = regexp.MustCompile(`(\.[\w]+)|\[(\w+)|(:(link|visited|active|hover|focus|lang|target|enabled|disabled|checked|indeterminate|root|nth-child|nth-last-child|nth-of-type|nth-last-of-type|first-child|last-child|first-of-type|last-of-type|only-child|only-of-type|empty|contains))`)
 	// The element class is PHP's `[\s\+>\~]+` with `\s` spelled out.
-	elementsAndPseudoElementsRx = regexp.MustCompile(`(?i)((^|[` + pcreSpace + `+>~]+)[\w]+|:{1,2}(after|before|first-letter|first-line|selection))`)
+	elementsAndPseudoElementsRx = regexp.MustCompile(`((^|[` + pcreSpace + `+>~]+)[\w]+|:{1,2}(after|before|first-letter|first-line|selection))`)
 )
 
 // CalculateSpecificity computes the numeric CSS specificity of a selector string
 // (IDs*100 + classes/attributes/pseudo-classes*10 + elements/pseudo-elements).
 // Matches PHP's Sabberworm\CSS\Property\Selector\SpecificityCalculator::calculate.
 func CalculateSpecificity(selector string) int {
+	// PHP uses /i without /u. Fold only ASCII so ſ and K stay outside
+	// both the keyword alternatives and the ASCII word class.
+	selector = strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, selector)
 	b := strings.Count(selector, "#")
 	c := len(nonIDAttributesAndPseudoClassesRx.FindAllStringIndex(selector, -1))
 	d := len(elementsAndPseudoElementsRx.FindAllStringIndex(selector, -1))

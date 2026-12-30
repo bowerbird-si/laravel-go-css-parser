@@ -5,6 +5,10 @@ All notable changes to this package. The format follows
 versioning rules: while the version is `0.x`, a minor release may break, a patch never does.
 
 ## [Unreleased]
+### Fixed
+
+- Selector specificity now folds only ASCII letters, as in sabberworm/php-css-parser 9.5.0.
+  For example, `a:viſited` scores 1 and `a:VISITED` scores 11.
 
 ## [0.2.0] - 2026-12-28
 

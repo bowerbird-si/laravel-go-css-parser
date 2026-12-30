@@ -113,3 +113,11 @@ func TestStrictErrorsAndLineNumbers(t *testing.T) {
 		t.Fatalf("unexpected error message: %v", err)
 	}
 }
+
+func TestSpecificityFoldsOnlyASCII(t *testing.T) {
+	for selector, want := range map[string]int{"a:viſited": 1, "a:VISITED": 11, "a::ſelection": 1, "a:linK": 1, ".ſ": 0, "#a:FOCUS": 110} {
+		if got := cssparser.CalculateSpecificity(selector); got != want {
+			t.Errorf("%q: got %d, want %d", selector, got, want)
+		}
+	}
+}

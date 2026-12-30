@@ -86,3 +86,15 @@ out, err := doc.Render(cssparser.NewCompactOutputFormat())
 - **Inputs that fail inside PHP:** where PHP stops with a `TypeError` or a `ValueError`, the port parses on or returns a `SourceError`. That is an `@namespace` rule whose prefix or URL is not a string, and an `@charset` rule that names no known encoding.
 - **Deprecated `Rule` names:** the `addRule`, `getRules`, `getRulesAssoc`, `setRules`, `removeRule`, `removeMatchingRules` and `removeAllRules` aliases and the `Rule` type are there as `AddRule`, `GetRules`, `GetRulesAssoc`, `SetRules`, `RemoveRule`, `RemoveMatchingRules`, `RemoveAllRules`, `Rule`, `GetRule` and `SetRule`.
 - **Unquoted keywords use `RawValue`:** Where PHP returns a raw `string` for keywords like `red`, `bold`, or `sans-serif`, Go returns `cssparser.RawValue("red")`. Quoted CSS strings are `*cssparser.CSSString`.
+
+## Comparing output
+
+Size rendering assumes PHP's default `precision=14`. Set it to 14 when comparing rendered numbers.
+With multibyte support off, PHP counts positions and quoted error snippets in bytes. Both ports
+count characters, so a five-character snippet can contain more than five bytes.
+
+Go accepts 10 MiB and counts up to 200,000 elements across the document. Rust accepts 4 MiB,
+counts up to 100,000 nodes and allows 4,096 values per declaration. Both default to depth 64.
+The parsers count different units. Go counts individual components in one budget, while Rust
+also tracks declaration length separately. Keep the existing defaults when upgrading, or set
+explicit limits if the same stylesheet has to pass both parsers.

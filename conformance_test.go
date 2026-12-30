@@ -26,6 +26,9 @@ type fixtureFile struct {
 func loadConformanceGroups(t *testing.T) map[string][]map[string]any {
 	t.Helper()
 	dir := filepath.Join("testdata", "conformance")
+	if comparison := os.Getenv("CSS_COMPARISON_DIR"); comparison != "" {
+		dir = comparison
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("read conformance fixtures dir %s: %v", dir, err)

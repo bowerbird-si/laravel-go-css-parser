@@ -72,7 +72,8 @@ Of the abilities in `parity.toml`, all but four are covered with PHP fixtures; t
 - **Default untrusted-input limits:** `Settings` enforces `DefaultMaxInputBytes` (10 MiB), `DefaultMaxNestingDepth` (64), and `DefaultMaxValues` (200,000) and returns `ErrLimitExceeded` even in lenient mode; pass `0` to disable an individual limit.
 - **No v8 shorthand methods:** Following `sabberworm/php-css-parser` v9.5.0 (which removed v8's `expandShorthands` / `createShorthands` helpers), shorthand expansion and creation are not included.
 - **Pure Go charsets:** Unicode escape conversion supports `utf-8`, `us-ascii`, `iso-8859-1`, `iso-8859-15`, `windows-1252`, `utf-16be`, and `utf-16le` with no C `iconv` dependency. PHP reads the text in the charset that the default charset setting or an `@charset` rule names, wherever that rule appears; the port keeps the text it was given, so decode bytes before parsing.
-- **Text is always read as characters:** with multibyte support off, PHP reads single bytes: it counts positions in bytes and fails with a `RuntimeException` on most input that is not ASCII. The port keeps reading characters; the setting only limits case folding and whitespace to ASCII.
+- **Number formatting:** `Size` uses PHP’s default `precision=14`. Other PHP settings can change the rendered digits.
+- **Text is always read as characters:** with multibyte support off, PHP reads single bytes: it counts positions and quoted error snippets in bytes and fails with a `RuntimeException` on most input that is not ASCII. The port keeps reading characters; the setting only limits case folding and whitespace to ASCII.
 - **Dense lists after `Remove`:** a PHP list keeps a gap where an item was removed, and `replace()` and `insertBefore()` then act on a later item or append. The port's lists are dense, so both act on the item they are given.
 - **Searching after a rename:** PHP files each declaration under the property name it was added with and keeps searching by that name, so a declaration renamed with `SetPropertyName` is still found and removed under its old name. The port searches by the current property name.
 - **Inputs that fail inside PHP:** where PHP itself stops with a `TypeError` or a `ValueError` (an `@namespace` rule whose prefix or URL is not a string, an `@charset` rule that names no known encoding), the port parses on or returns a typed error.
@@ -94,7 +95,7 @@ See the [guide](docs/index.md) for full documentation, cookbook recipes, and sec
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-34 tests · 263 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
+37 tests · 263 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

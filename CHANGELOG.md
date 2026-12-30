@@ -5,6 +5,8 @@ All notable changes to this package. The format follows
 versioning rules: while the version is `0.x`, a minor release may break, a patch never does.
 
 ## [Unreleased]
+
+## [0.2.1] - 2026-12-30
 ### Fixed
 
 - Selector specificity now folds only ASCII letters, as in sabberworm/php-css-parser 9.5.0.
